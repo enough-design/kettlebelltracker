@@ -738,7 +738,9 @@ const OHP = (() => {
   const ROT_MIN = 15, ROT_MAX = 170, PRE_MAX = 425, SWING_GAP = 2.25, CLEAN_GUARD = 1.0, MOVE_MIN = 35;
   function classify(s, tmax, guard = CLEAN_GUARD) {
     const n = s.ax.length, z = heightTrace(s), g = s.gm, t = s.t;
-    const bursts = findPeaks(g, { height: CLEAN, distance: 40 }).idx.map(k => t[k]);
+    // a clean earlier in the set: a burst >= 450 dps, or a clean the full clean finder recognises (>= 350 dps with the clean twist, bell
+    // rising and racked after). 1 Dec 11:47 set 5: a gentler clean (443 dps) after a long pause left all 10 presses uncounted.
+    const bursts = findPeaks(g, { height: CLEAN, distance: 40 }).idx.map(k => t[k]).concat(cleanIdx(z, g, s.gx, t, s).map(k => t[k]));
     const pk = findPeaks(z, { prominence: PROM, distance: 30 }).idx.filter(k => t[k] <= tmax);
     const H = pk.map(k => {
       let rot = 0; for (let j = Math.max(0, k - 38); j < Math.min(n, k + 13); j++) rot += g[j];

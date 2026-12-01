@@ -44,6 +44,8 @@ T = {  # file: {set: (swings, presses, cleans)}
  'kb_raw_12kg-cleans-test_2026-11-15-16-27-28.csv': {1: (0, 0, 5), 2: (0, 0, 5), 3: (0, 0, 5), 4: (0, 0, 6)},
  # 1 Dec 11:16 Cleans mode (blind test of the 15 Nov live counter and PR #5 hand): sets 1-3 left x10, sets 4-6 5 left then 5 right.
  'kb_raw_12kg-cleans-test_2026-12-01-11-16-18.csv': {1: (0, 0, 10), 2: (0, 0, 10), 3: (0, 0, 10), 4: (0, 0, 10), 5: (0, 0, 10), 6: (0, 0, 10)},
+ # 1 Dec 11:47 Press mode, sets of 10 presses after one clean: sets 1, 3, 5, 6 left hand, 2, 4, 7 right. Set 5: long pause after the clean.
+ 'kb_raw_12kg-press-test_2026-12-01-11-47-12.csv': {i: (0, 10, 1) for i in range(1, 8)},
  'kb_raw_12kg-mix_2026-11-13-21-14-44.csv': {1: (10, 5, 6), 2: (5, None, 5)},
  'kb_raw_12kg-swings_2026-11-13-16-53-01.csv': {1: (8, None, 5), 2: (8, 5, 5), 3: (8, 5, 1), 4: (8, 5, 1), 5: (None, None, None)},
 }

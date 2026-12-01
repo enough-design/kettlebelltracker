@@ -21,6 +21,7 @@ const PRESS = {    // file -> kg -> sets (press mode, right hand); [interior mea
   'kb_raw_20kg-ohp-push-rh_2026-11-13-14-55-29.csv': { kg: 20, sets: [1, 2], P: { 2: 254 } },
   'kb_raw_12kg-ohp_2026-11-13-15-23-02.csv': { kg: 12, sets: [1, 2], P: { 2: 125 } },
   'kb_raw_12kg-press-test_2026-11-16-11-02-22.csv': { kg: 12, sets: [1, 2, 3], P: {} },
+  'kb_raw_12kg-press-test_2026-12-01-11-47-12.csv': { kg: 12, sets: [1, 2, 3, 4, 5, 6, 7], P: {}, hand: { 1: 'L', 2: 'R', 3: 'L', 4: 'R', 5: 'L', 6: 'L', 7: 'R' } },   // 1 Dec, blind: first left-hand presses
 };
 let pass = 0, fail = 0; const bad = [];
 const check = (name, ok, extra) => { if (ok) pass++; else { fail++; bad.push(name + (extra ? ' :: ' + extra : '')); } };
@@ -54,15 +55,16 @@ const check = (name, ok, extra) => { if (ok) pass++; else { fail++; bad.push(nam
       check(`clean hands (live) ${f.slice(7, 40)} set ${s}`, r.liveClean === want, `${r.liveClean} vs ${want}`);
     }
   }
-  // ---- 2. press hands (all right hand) and power in Press mode ----
+  // ---- 2. press hands (right hand unless the entry says otherwise) and power in Press mode ----
   const pw = [];
   for (const [f, o] of Object.entries(PRESS)) {
     const rows = parse(f);
     for (const s of o.sets) {
       const work = rows.filter(r => r.set === +s && r.phase === 'work');
       const r = await runSet(work, 'press', o.kg, false);
-      check(`press hands ${f.slice(7, 40)} set ${s}`, r.nPress > 0 && r.pressHands === R(r.nPress), r.pressHands);
-      check(`press set label ${f.slice(7, 40)} set ${s}`, r.label === 'R', r.label);
+      const hd = (o.hand && o.hand[s]) || 'R';
+      check(`press hands ${f.slice(7, 40)} set ${s}`, r.nPress > 0 && r.pressHands === hd.repeat(r.nPress), r.pressHands);
+      check(`press set label ${f.slice(7, 40)} set ${s}`, r.label === hd, r.label);
       const ps = r.lp.filter(x => x.mv === 'press');
       check(`press power exists, edges left out ${f.slice(7, 40)} set ${s}`, ps.length >= 1 && ps.length <= r.nPress - 2, `${ps.length} of ${r.nPress}`);   // first and last rep and short (half) presses carry no power
       const mp = ps.reduce((a, x) => a + x.P, 0) / (ps.length || 1);
