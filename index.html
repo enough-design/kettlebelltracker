@@ -762,10 +762,19 @@ const OHP = (() => {
   // Signed net twist about x (deg): the same sign on every right-hand clean (+, 38 reps) and the opposite on every left-hand one (-, 35 reps) in
   // the 15 Nov captures (16:05, 16:27, 14:46), which is how the page tells the hand. Presses start from a clean, so a press takes the sign
   // of the last clean before it (the bell is racked in that hand). Mounting: back face, USB along the bell's vertical axis, as all the captures.
-  function cleanIdx(z, g, gx, t) {
+  // Racked after (1 Dec): as the live clean count, the bell must be tilted in the rack 0.3-0.6 s after the burst (mean |ax| of the unit
+  // acceleration < 0.885; after a drop or a pass between hands it hangs, 0.9-1.0). 1 Dec 11:16 set 4: passing the bell from the left hand to
+  // the right was counted as an extra clean in the final count (hanging after, 0.97) while the live count, which has this check, was right.
+  // Skipped when the window runs past the end of the data.
+  function rackedAfter(s, k) {
+    if (!s || !s.ax || k + 30 > s.ax.length) return true;
+    let v = 0; for (let j = k + 15; j < k + 30; j++) v += Math.abs(s.ax[j]) / (Math.hypot(s.ax[j], s.ay[j], s.az[j]) || 1);
+    return v / 15 < 0.885;
+  }
+  function cleanIdx(z, g, gx, t, s) {
     const n = g.length, sum = (arr, lo, hi) => { let v = 0; for (let j = Math.max(0, lo); j < Math.min(n, hi); j++) v += arr[j]; return v; };
     const cl = findPeaks(g, { height: AUTO_CLEAN, distance: 30 }).idx.filter(k =>
-      z[Math.min(n - 1, k + UP_WIN)] - z[Math.max(0, k - UP_WIN)] > 0 && Math.abs(sum(gx, k - 25, k + 25)) / FS >= NX_CLEAN && sum(g, k - 25, k + 25) / FS >= CLEAN_ROT);
+      z[Math.min(n - 1, k + UP_WIN)] - z[Math.max(0, k - UP_WIN)] > 0 && Math.abs(sum(gx, k - 25, k + 25)) / FS >= NX_CLEAN && sum(g, k - 25, k + 25) / FS >= CLEAN_ROT && rackedAfter(s, k));
     for (let j = cl.length - 1; j > 0; j--)   // one clean can give two bursts (15 Nov 12:13 set 4, 0.6 s apart): keep the stronger
       if (t[cl[j]] - t[cl[j - 1]] < CLEAN_SEP) cl.splice(g[cl[j]] > g[cl[j - 1]] ? j - 1 : j, 1);
     return cl;
@@ -792,7 +801,7 @@ const OHP = (() => {
     const { z, H } = classify(s, Infinity);
     // put-downs are dropped here too (16 Nov 11:02 set 3: a false hump just before an end-of-set put-down was an 11th press); the same
     // put-down can hide a real press next to it in the whole-set trace, which the live count catches: finalizePress merges the two
-    const p = H.filter(h => h.press && !nearPutDown(s, h.k)).map(h => h.k), r = rise(z, p), sh = shortFlags(r), tm = pressTiming(z, p), cl = cleanIdx(z, s.gm, s.gx, s.t);
+    const p = H.filter(h => h.press && !nearPutDown(s, h.k)).map(h => h.k), r = rise(z, p), sh = shortFlags(r), tm = pressTiming(z, p), cl = cleanIdx(z, s.gm, s.gx, s.t, s);
     return p.map((k, i) => ({ k, t: s.t[k], rise: r[i], short: sh[i], h90: tm[i].h90, tUp: tm[i].tUp, cnx: lastCleanBefore(cl, s.gx, s.t, s.t[k]) }));
   }
   // Live (provisional) count: humps older than LIVE_LAG s; reports how many non-press humps (cleans, swings) have been seen
@@ -803,7 +812,7 @@ const OHP = (() => {
     // place the top just after the twist, 16 Nov 11:02 set 2), not a press (two end-of-set
     // put-downs showed for a moment as an extra press with the faster live count, 16 Nov); the final count already rejects them
     const putDown = h => nearPutDown(s, h.k);
-    const p = H.filter(h => h.press && !putDown(h)).map(h => h.k), r = rise(z, p), tm = pressTiming(z, p), cl = cleanIdx(z, s.gm, s.gx, s.t).filter(k => k <= n - 26);   // only bursts with their whole window seen
+    const p = H.filter(h => h.press && !putDown(h)).map(h => h.k), r = rise(z, p), tm = pressTiming(z, p), cl = cleanIdx(z, s.gm, s.gx, s.t, s).filter(k => k <= n - 26);   // only bursts with their whole window seen
     const cnxs = cl.map(k => cleanNx(s.gx, k));
     return { other: H.filter(h => !h.press).length, cnxs, reps: p.map((k, i) => ({ k, t: s.t[k], rise: r[i], h90: tm[i].h90, tUp: tm[i].tUp, cnx: lastCleanBefore(cl, s.gx, s.t, s.t[k]) })) };
   }
@@ -827,7 +836,7 @@ const OHP = (() => {
       return { k, t: t[k], fl, amin, apk, rot, nx, pre: maxBefore(g, k), mv, swingLike: fl >= FLOAT_MIN && rot >= 100 && nx < NX_CLEAN };
     });
     // clean: a hard twist about the x axis while the bell is rising
-    const cl = cleanIdx(z, g, gx, t);
+    const cl = cleanIdx(z, g, gx, t, s);
     const ct = cl.map(k => t[k]);
     // walk through the set in time order: a press needs the bell racked, i.e. the last clean is more recent than the last swing
     // arm moving before the press, not counting the clean's own burst (a pause in the rack after a clean read as a press, 15 Nov 12:13)

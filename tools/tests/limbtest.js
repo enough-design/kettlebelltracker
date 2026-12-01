@@ -12,6 +12,7 @@ const CLEANS = {   // file -> set -> expected hand string, one letter per clean
   'kb_raw_12kg-cleans-RHS-and-LHS-test_2026-11-15-16-05-41.csv': { 1: R(10), 2: R(10), 3: L(10), 4: L(10), 5: L(5) },
   'kb_raw_12kg-cleans-test_2026-11-15-16-27-28.csv': { 1: R(5), 2: L(5), 3: L(5), 4: R(3) + L(3) },
   'kb_raw_12kg-cleans-test_2026-11-15-14-46-32.csv': { 1: R(5), 2: R(5) },
+  'kb_raw_12kg-cleans-test_2026-12-01-11-16-18.csv': { 1: L(10), 2: L(10), 3: L(10), 4: L(5) + R(5), 5: L(5) + R(5), 6: L(5) + R(5) },   // 1 Dec, blind
 };
 const PRESS = {    // file -> kg -> sets (press mode, right hand); [interior mean power from tools analysis, W] for a few sets as a cross-check
   'kb_raw_12kg-ohp-rh_2026-11-12-21-38-28.csv': { kg: 12, sets: [1, 2, 3], P: { 1: 104 } },
