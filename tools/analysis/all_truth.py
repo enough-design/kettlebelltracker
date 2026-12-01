@@ -49,6 +49,9 @@ T = {  # file: {set: (swings, presses, cleans)}
  # 1 Dec 12:38 Auto blind test, two-hand swings (2HS), cleans and presses either hand, orders mixed. Cleans include the clean that racks
  # the bell before a press block (James's convention). Set 3 cut at 30 s by a disconnect (unscored); set 4 empty; set 5 false start, 5 swings.
  'kb_raw_12kg-auto-test_2026-12-01-12-38-32.csv': {1: (5, 10, 7), 2: (5, 0, 10), 5: (5, 0, 0), 6: (10, 10, 2), 7: (5, 10, 10)},
+ # 1 Dec 14:43 Auto, clean -> presses with holds / straight in / adjustments in the rack. James: only sets 4 and 5 wrong (extra presses after
+ # an exaggerated bounce in the rack after each clean), so sets 1-3 as the page counted (set 2: 7 presses).
+ 'kb_raw_12kg-auto-test_2026-12-01-14-43-55.csv': {1: (0, 12, 4), 2: (0, 7, 2), 3: (0, 3, 1), 4: (0, 6, 2), 5: (0, 6, 2)},
  'kb_raw_12kg-mix_2026-11-13-21-14-44.csv': {1: (10, 5, 6), 2: (5, None, 5)},
  'kb_raw_12kg-swings_2026-11-13-16-53-01.csv': {1: (8, None, 5), 2: (8, 5, 5), 3: (8, 5, 1), 4: (8, 5, 1), 5: (None, None, None)},
 }
