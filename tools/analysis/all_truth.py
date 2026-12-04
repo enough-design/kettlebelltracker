@@ -60,6 +60,10 @@ T = {  # file: {set: (swings, presses, cleans)}
  # 4 Dec 12:05 20 kg right, Press mode: set 1 mostly strict, 2-4 push press (5 each, one clean each). Sets 5-6 knee bends (6, 5), 7-8 racked squats
  # (5, 5), no presses: Press mode counted 5, 3, 4, 4 presses (not scored until squats are a movement).
  'kb_raw_20kg-test_2026-12-04-12-05-44.csv': {1: (0, 5, 1), 2: (0, 5, 1), 3: (0, 5, 1), 4: (0, 5, 1)},
+ # 4 Dec 14:59 12 kg right, Press mode: strict, push small dip, push big dip (5 each); sets 4-10 racked squats (squattest.js).
+ 'kb_raw_12kg-test_2026-12-04-14-59-17.csv': {1: (0, 5, 1), 2: (0, 5, 1), 3: (0, 5, 1)},
+ # 4 Dec 15:06 20 kg right: sets 1-2 racked squats (squattest.js), 3 push press, 4 thruster (squat into push press, counted as a press).
+ 'kb_raw_20kg-test_2026-12-04-15-06-32.csv': {3: (0, 5, 1), 4: (0, 5, 1)},
  'kb_raw_12kg-mix_2026-11-13-21-14-44.csv': {1: (10, 5, 6), 2: (5, None, 5)},
  'kb_raw_12kg-swings_2026-11-13-16-53-01.csv': {1: (8, None, 5), 2: (8, 5, 5), 3: (8, 5, 1), 4: (8, 5, 1), 5: (None, None, None)},
 }

@@ -365,6 +365,7 @@
       <option value="swing">Kettlebell swings</option>
       <option value="press">Overhead press</option>
       <option value="clean">Cleans</option>
+      <option value="squat">Racked squat</option>
       <option value="auto">Auto-detect (trial)</option>
     </select>
     <div class="sub" id="moveHint"></div>
@@ -474,12 +475,12 @@ function weightChanged() {
 }
 const kgForSet = s => { const m = setMeta[s]; return m && m.kg != null ? m.kg : kgValue(); };
 const moveOf = s => (setMeta[s] && setMeta[s].movement) || 'swing';
-const MOVE_LABEL = { swing: 'Swing', press: 'Press', clean: 'Clean', auto: 'Auto' };
+const MOVE_LABEL = { swing: 'Swing', press: 'Press', clean: 'Clean', squat: 'Squat', auto: 'Auto' };
 // Cleans mode runs the Auto-detect labeller and shows only the cleans (cleans 81/81 on all labelled sets, 15 Nov)
 const autoLike = m => m === 'auto' || m === 'clean';
 const curMove = () => (phase !== 'idle' && setMeta[curSet]) ? moveOf(curSet) : $('move').value;
 ['kb_move', 'kb_name', 'kb_desc'].forEach(k => { try { const v = localStorage.getItem(k); if (v != null) $({ kb_move: 'move', kb_name: 'sname', kb_desc: 'sdesc' }[k]).value = v; } catch (e) {} });
-if (!['swing', 'press', 'clean', 'auto'].includes($('move').value)) $('move').value = 'swing';
+if (!['swing', 'press', 'clean', 'squat', 'auto'].includes($('move').value)) $('move').value = 'swing';
 [['move', 'kb_move'], ['sname', 'kb_name'], ['sdesc', 'kb_desc']].forEach(([id, key]) =>
   $(id).addEventListener(id === 'move' ? 'change' : 'input', () => { try { localStorage.setItem(key, $(id).value); } catch (e) {} render(); }));
 const slug = t => t.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
@@ -868,7 +869,25 @@ const OHP = (() => {
       presses: P.map((h, i) => ({ k: h.k, t: h.t, rise: r[i], short: null, cnx: lastCleanBefore(cl, gx, t, h.t), h90: tm[i].h90, tUp: tm[i].tUp })).filter(q => q.t <= tmax)
     };
   }
-  const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS };
+  // ---- Racked squat (4 Dec 2026) ----
+  // A squat takes the bell down from the rack and back up, the arm staying put: each dip below the rack in the height trace of at least
+  // SQUAT_PROM (0.2 m) is a squat. Not counted: anything before the set's first big twist (the clean into the rack) plus 1 s, and dips
+  // from 1.2 s before to 1.5 s after a twist of 300 dps or more (the clean, and the put-down at the end: the bell starts down up to 0.8 s
+  // before the put-down's twist and makes a dip about 0.9 s after it; the last real squat came 1.8 s or more before it). Tuned on 13 squat sets, 4 Dec (12 kg normal / slow / fast / shallow, 20 kg squats and knee bends): 13/13 exact with 0.15-0.2 m.
+  // Squat mode does not tell squats from presses (do not press in a squat set); a thruster (squat into push press) is a press.
+  const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5, SQUAT_LAG = 0.5;
+  function squatReps(s, tmax = Infinity) {
+    const n = s.ax.length; if (n < 4 * FS) return [];
+    const z = heightTrace(s), t = s.t, neg = Array.from(z, v => -v);
+    const bursts = findPeaks(Array.from(s.gm), { height: SQUAT_TWIST, distance: 20 }).idx.map(k => t[k]);
+    if (!bursts.length) return [];
+    return findPeaks(neg, { prominence: SQUAT_PROM, distance: 40 }).idx
+      .filter(k => t[k] <= tmax && t[k] > bursts[0] + 1.0 && !bursts.some(b => t[k] - b > -SQUAT_BEFORE && t[k] - b < SQUAT_AFTER))
+      .map(k => { let l = z[k], r = z[k]; for (let j = Math.max(0, k - 2 * FS); j < k; j++) l = Math.max(l, z[j]); for (let j = k; j < Math.min(n, k + 2 * FS); j++) r = Math.max(r, z[j]);
+        return { k, t: t[k], depth: Math.min(l, r) - z[k] }; });
+  }
+  const squatLiveReps = s => s.ax.length ? squatReps(s, s.t[s.ax.length - 1] - SQUAT_LAG) : [];
+  const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps };
   return OHP;
 })();
 /* OHP-DETECTOR END */
@@ -968,6 +987,20 @@ const autoCounts = s => { const m = setMeta[s]; if (m && m.auto) return { swings
   return s === autoLive.set ? { ...autoLive.n, final: false } : null; };
 const autoShort = s => { const m = setMeta[s]; return m && m.auto ? m.auto.swings.filter(r => r.short).length : 0; };   // short swings only
 const nanoSwings = s => reps.filter(r => r.set === s && r.phase === 'work').length;   // the Nano's own swing count, as a cross-check
+let squatLive = { set: 0, n: 0, times: [] };
+function updateSquatLive() {   // like the press count: re-judged every 0.25 s on the set so far, shown at once, never steps back
+  if (phase !== 'work' || moveOf(curSet) !== 'squat') return;
+  if (squatLive.set !== curSet) squatLive = { set: curSet, n: 0, times: [] };
+  const S = pressSamples(curSet), r = OHP.squatLiveReps(S);
+  for (let i = squatLive.n; i < r.length; i++) squatLive.times.push(S.epoch[r[i].k]);
+  squatLive.n = Math.max(squatLive.n, r.length);
+}
+function finalizeSquat(set) {
+  if (!set || moveOf(set) !== 'squat' || !setMeta[set]) return;
+  const S = pressSamples(set);
+  setMeta[set].squat = { reps: OHP.squatReps(S).map(r => ({ t: S.epoch[r.k], depth: r.depth })) };
+}
+const squatCount = s => { const m = setMeta[s]; if (m && m.squat) return m.squat.reps.length; return s === squatLive.set ? squatLive.n : null; };
 const pressCount = s => { const m = setMeta[s]; if (m && m.press) return m.press.reps.length; return s === pressLive.set ? pressLive.n : null; };
 const pressShort = s => { const m = setMeta[s]; return m && m.press ? m.press.reps.filter(r => r.short).length : 0; };
 
@@ -1053,7 +1086,7 @@ function setPhase(p) {
   const now = Date.now();
   const open = phases[phases.length - 1];
   if (open && open.t1 == null) open.t1 = now;
-  if (phase === 'work' && p !== 'work') { finalizePress(curSet); finalizeAuto(curSet); }   // exact counts once the set ends
+  if (phase === 'work' && p !== 'work') { finalizePress(curSet); finalizeAuto(curSet); finalizeSquat(curSet); }   // exact counts once the set ends
   if (phase === 'work' && p !== 'work' && moveOf(curSet) === 'clean' && cleanFast.set === curSet) setMeta[curSet].cleanLive = { n: cleanFast.n, times: cleanFast.times.slice(), hands: (cleanFast.hands || []).slice() };   // fallback for the user view if the set has no raw data
   if (p === 'work') { curSet++; cleanFast.set = 0; setMeta[curSet] = { movement: $('move').value, kg: kgValue() || null, trueReps: null }; if (moveOf(curSet) === 'swing') { SWINGVIZ.reset(true); TONE.ensure(); } if (moveOf(curSet) === 'clean') { CLEANVIZ.reset(); vizCleanSeen = { set: curSet, n: 0, t: -1e9, caught: false }; TONE.ensure(); } }
   phase = p; phaseStart = now;
@@ -1457,6 +1490,8 @@ $('btnCsv').onclick = () => {
       ...limbCols(key === 'cleans' ? 'clean' : '', r, kgForSet(s), used), hand_detected: key === 'swings' ? '' : (r.hand || ''),
       your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() })));
     ar.sort((x, y) => x.time < y.time ? -1 : 1).forEach(r => rows.push(r));   // in the order they happened
+    if (m.squat) m.squat.reps.forEach((r, i) => rows.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
+      movement: 'squat', set_mode: 'squat', squat_depth_cm: (r.depth * 100).toFixed(0), your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() }));
     if (!m.press) return;
     m.press.reps.forEach((r, i) => rows.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
       movement: 'press', set_mode: 'press', press_height_cm: (r.rise * 100).toFixed(0), short_rep: r.short ? 1 : 0,
@@ -1465,7 +1500,7 @@ $('btnCsv').onclick = () => {
   });
   rows.forEach(r => { const m = setMeta[r.set] || {}; r.hand = m.hand === 'L' || m.hand === 'R' || m.hand === 'Both' ? m.hand : (r.hand_detected || ''); r.workout_id = m.workout || ''; r.style = m.style || ''; r.look_pref = m.lookPref || ''; r.look_comment = m.lookComment || ''; });   // set by the user view
   download(fname('reps'), csv(rows, ['time', 'phase', 'set', 'rep_in_set', 'counted', 'full_swing', 'device_set', 'device_total', 'peak_g', 'interval_ms',
-    'gyro_peak_dps', 'sweep_deg', 'gyro_launch_dps', 'bell_kg', 'radius_measured_m', 'radius_used_m', 'speed_ms', 'energy_j', 'power_w', 'power_time_s', 'hand_detected', 'in_balance', 'movement', 'set_mode', 'press_height_cm', 'float_depth_g', 'short_rep', 'your_count', 'hand', 'workout_id', 'style', 'look_pref', 'look_comment', 'set_description', 'session_name', 'description']));
+    'gyro_peak_dps', 'sweep_deg', 'gyro_launch_dps', 'bell_kg', 'radius_measured_m', 'radius_used_m', 'speed_ms', 'energy_j', 'power_w', 'power_time_s', 'hand_detected', 'in_balance', 'movement', 'set_mode', 'press_height_cm', 'squat_depth_cm', 'float_depth_g', 'short_rep', 'your_count', 'hand', 'workout_id', 'style', 'look_pref', 'look_comment', 'set_description', 'session_name', 'description']));
 };
 $('btnRawCsv').onclick = () => {
   if (!raw.length) { setStatus('No raw data yet - press Start set while connected'); return; }
@@ -1480,7 +1515,7 @@ const mmss = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.f
 
 function render() {
   const kg = kgValue(), r0 = radiusSetting(), rMeas = sessionRadius();
-  const press = curMove() === 'press', auto = curMove() === 'auto', cleanM = curMove() === 'clean';
+  const press = curMove() === 'press', auto = curMove() === 'auto', cleanM = curMove() === 'clean', squatM = curMove() === 'squat';
   const ac = (auto || cleanM) ? autoCounts(curSet) : null;
   const counted = reps.filter(r => r.counted);
   const cur = counted.filter(r => r.set === curSet);
@@ -1491,17 +1526,21 @@ function render() {
   const nShort = cur.filter(isShort).length;
   const pc = press ? pressCount(curSet) : null, ps = press ? pressShort(curSet) : 0;
   const pressFinal = press && setMeta[curSet] && setMeta[curSet].press;
-  $('repsInSet').textContent = cleanM ? (ac ? ac.cleans : '–') : auto ? (ac ? `${ac.swings} / ${ac.cleans} / ${ac.presses}` : '– / – / –') : press ? (pc == null ? '–' : pc) : cur.length;
+  $('repsInSet').textContent = squatM ? (squatCount(curSet) == null ? '–' : squatCount(curSet)) : cleanM ? (ac ? ac.cleans : '–') : auto ? (ac ? `${ac.swings} / ${ac.cleans} / ${ac.presses}` : '– / – / –') : press ? (pc == null ? '–' : pc) : cur.length;
   $('repsInSet').style.fontSize = auto ? '44px' : '';
   $('move').disabled = phase === 'work';
-  $('moveHint').textContent = cleanM
+  $('moveHint').textContent = squatM
+    ? 'Racked squat: start with a clean into the rack; each squat (bell down and back up with you, arm still) is counted as you stand up. Do not press in a squat set: a press is not told apart. Nano on the back face of the bell.'
+    : cleanM
     ? 'Cleans: each clean counted as the bell lands in the rack; the count is re-checked when you press Rest or Stop. Nano on the back face of the bell.'
     : auto
     ? 'Auto-detect (trial): the page labels each rep as a swing, a clean or a press from the raw stream, a few seconds behind you. Exact counts appear when you press Rest or Stop. Please note what you actually did in the set notes so the labels can be checked.'
     : press
     ? 'Press: reps counted from the bell\'s up-and-down movement; each rep appears about 3 seconds after you finish it. Start each set with a clean. Cleans and swings in the same set are recognised and not counted as presses. The exact count is shown when you press Rest or Stop.'
     : 'Swings: reps counted live and flagged if short.';
-  $('repsShort').textContent = cleanM
+  $('repsShort').textContent = squatM
+    ? (phase === 'work' && moveOf(curSet) === 'squat' ? 'live count' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, count may be off' : '') : (setMeta[curSet] && setMeta[curSet].squat ? 'final count' : ''))
+    : cleanM
     ? (ac ? (ac.final ? 'final count' : 'live' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, count may be off' : '')) : '')
     : auto
     ? 'swings / cleans / presses' + (ac ? (ac.final ? ' · final' + (autoShort(curSet) ? ' · ' + autoShort(curSet) + ' short' : '') + ' · Nano counted ' + nanoSwings(curSet) + ' swings' : ' · live' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, counts may be off' : '')) : '')
@@ -1509,7 +1548,7 @@ function render() {
     ? (phase === 'work' && moveOf(curSet) === 'press' ? 'live count' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, count may be off' : '') : (pressFinal ? (ps ? ps + ' short (not full presses)' : 'final count') : ''))
     : (nShort ? nShort + ' short (not full swings)' : '');
   $('setNo').textContent = curSet || '–';
-  $('total').textContent = counted.length + Object.keys(setMeta).reduce((a, s) => a + (setMeta[s].press ? setMeta[s].press.reps.length : 0) + (setMeta[s].auto ? (moveOf(+s) === 'clean' ? setMeta[s].auto.cleans.length : AUTO_KEYS.reduce((x, k) => x + setMeta[s].auto[k].length, 0)) : 0), 0);
+  $('total').textContent = counted.length + Object.keys(setMeta).reduce((a, s) => a + (setMeta[s].press ? setMeta[s].press.reps.length : 0) + (setMeta[s].squat ? setMeta[s].squat.reps.length : 0) + (setMeta[s].auto ? (moveOf(+s) === 'clean' ? setMeta[s].auto.cleans.length : AUTO_KEYS.reduce((x, k) => x + setMeta[s].auto[k].length, 0)) : 0), 0);
   $('last').textContent = last && last.interval ? fmt(last.interval / 1000) : '–';
   $('avg').textContent = fmt(mean(cur.filter(r => r.interval).map(r => r.interval / 1000)));
   $('peak').textContent = last ? fmt(last.peak) : '–';
@@ -1556,6 +1595,8 @@ function render() {
     const mine = `<td><input class="mine" type="number" inputmode="numeric" min="0" max="999" data-set="${s}" value="${setMeta[s] && setMeta[s].trueReps != null ? setMeta[s].trueReps : ''}" aria-label="Reps you actually did in set ${s}"></td><td><input class="note" type="text" maxlength="120" placeholder="e.g. last 3 half reps" data-set="${s}" value="${(setMeta[s] && setMeta[s].desc || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Notes for set ${s}"></td>`;
     const hl = ' · ' + handLabel(s).toLowerCase().replace('auto', 'hand ?'), lp = limbReps([s]).filter(x => x.mv !== 'swing');
     const lpw = lp.length ? fmt(mean(lp.map(x => x.P)), 0) : '–', lwk = lp.length ? fmt(lp.reduce((q, x) => q + x.E, 0) / 1000, 2) : '–';
+    if (moveOf(s) === 'squat') { const c = squatCount(s);
+      return `<tr><td>${s}</td><td>${MOVE_LABEL.squat} ${kgForSet(s) || ''}${kgForSet(s) ? ' kg' : ''}</td><td>${c == null ? '–' : c}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>${mmss(dur('work'))} / ${mmss(dur('rest'))}</td>${mine}</tr>`; }
     if (moveOf(s) === 'clean') { const c = autoCounts(s);
       return `<tr><td>${s}</td><td>${MOVE_LABEL.clean} ${kgForSet(s) || ''}${kgForSet(s) ? ' kg' : ''}${hl}</td><td>${c ? c.cleans : '–'}</td><td>–</td><td>–</td><td>${lpw}</td><td>${lwk}</td><td>${mmss(dur('work'))} / ${mmss(dur('rest'))}</td>${mine}</tr>`; }
     if (moveOf(s) === 'auto') { const c = autoCounts(s), sh2 = autoShort(s);
@@ -1604,6 +1645,7 @@ setInterval(() => {
   if (window.__uv) { window.__uv.afterTick(); window.__uv.tick(); }
 }, 500);
 setInterval(() => {   // Press mode live count every 0.25 s
+  if (phase === 'work' && moveOf(curSet) === 'squat') { const n0 = squatLive.n; updateSquatLive(); if (squatLive.n !== n0) { render(); if (window.__uv) { window.__uv.afterTick(); window.__uv.tick(); } } }
   if (phase === 'work' && moveOf(curSet) === 'press') { const n0 = pressLive.n; updatePressLive(); if (pressLive.n !== n0 || !window.__uv) render(); if (window.__uv && pressLive.n !== n0) { window.__uv.afterTick(); window.__uv.tick(); } }
 }, 250);
 

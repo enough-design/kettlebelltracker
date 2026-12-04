@@ -15,6 +15,8 @@ const TRUTH = {   // file: {set: truth}
   'kb_raw_12kg-press-test_2026-11-16-11-02-22.csv': { 1: 10, 2: 10, 3: 10 },   // varied pace, very slow lowering in sets 2 and 3
   'kb_raw_12kg-press-test_2026-12-01-11-47-12.csv': { 1: 10, 2: 10, 3: 10, 4: 10, 5: 10, 6: 10, 7: 10 },
   'kb_raw_20kg-test_2026-12-04-12-05-44.csv': { 1: 5, 2: 5, 3: 5, 4: 5 },   // 4 Dec 20 kg: set 1 mostly strict, 2-4 push press (sets 5-8 knee bends / racked squats, no presses: Press mode counts them; not scored here)   // 1 Dec: left / right alternating; set 5 gentle clean (443 dps) after a long pause
+  'kb_raw_12kg-test_2026-12-04-14-59-17.csv': { 1: 5, 2: 5, 3: 5 },   // 4 Dec 12 kg: strict, push press small dip, push press big dip (sets 4-10 racked squats: squattest.js)
+  'kb_raw_20kg-test_2026-12-04-15-06-32.csv': { 3: 5, 4: 5 },   // 4 Dec 20 kg: push press, thruster (squat into push press, counted as a press)
 };
 function parse(f) {
   const [h, ...L] = fs.readFileSync('data/raw/' + f, 'utf8').trim().split('\n'); const H = h.split(',');
