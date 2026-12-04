@@ -55,6 +55,8 @@ T = {  # file: {set: (swings, presses, cleans)}
  # 4 Dec 20 kg swings: 1-2 front, 3-4 back (two-hand, full); 5-6 10 short each (too short to all register: unscored); 7-8 hard put-downs, no swings;
  # 9-12 one-hand right / left / right / left (first one-hand swings).
  'kb_raw_20kg-test_2026-12-04-11-30-05.csv': {1: (20, 0, 0), 2: (10, 0, 0), 3: (20, 0, 0), 4: (10, 0, 0), 7: (0, 0, 0), 8: (0, 0, 0), 9: (10, 0, 0), 10: (10, 0, 0), 11: (10, 0, 0), 12: (10, 0, 0)},
+ # 4 Dec 11:48 20 kg cleans, right hand, Cleans mode (blind): 10, 10, 5 (hard put-down at the end), 5.
+ 'kb_raw_20kg-test_2026-12-04-11-48-23.csv': {1: (0, 0, 10), 2: (0, 0, 10), 3: (0, 0, 5), 4: (0, 0, 5)},
  'kb_raw_12kg-mix_2026-11-13-21-14-44.csv': {1: (10, 5, 6), 2: (5, None, 5)},
  'kb_raw_12kg-swings_2026-11-13-16-53-01.csv': {1: (8, None, 5), 2: (8, 5, 5), 3: (8, 5, 1), 4: (8, 5, 1), 5: (None, None, None)},
 }
