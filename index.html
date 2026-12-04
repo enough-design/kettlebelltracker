@@ -1351,12 +1351,23 @@ function onRep(dv) {
   });
 }
 
+const SWING_TURN_MIN = 140;   // dps, see addRep
 function addRep(d) {
   const prevAny = reps[reps.length - 1];
   if (prevAny && prevAny.devTotal === d.devTotal && prevAny.devSet === d.devSet) return; // duplicate after reconnect
   const t = Date.now();
   const isPress = phase === 'work' && moveOf(curSet) !== 'swing';   // press and auto sets are counted by the page
-  const counted = phase === 'work' && !isPress;   // press sets: swing counter ignored, reps kept for reference
+  let counted = phase === 'work' && !isPress;   // press sets: swing counter ignored, reps kept for reference
+  // Swings mode: a dropped bell falls freely for a moment, which the Nano takes for a swing's float (4 Dec 20 kg: 3 of 10 hard put-downs
+  // counted). A swing always turns the bell: largest gyro 1.0-0.1 s before the rep at least 201 dps on all 331 Swings-mode reps so far
+  // (shortest 12 kg swings included); the put-downs 44-85 dps. So a rep with under 140 dps there is not counted. Needs the raw stream;
+  // without one (fewer than 10 samples in the window) the rep counts as before.
+  let noTurn = false;
+  if (counted && moveOf(curSet) === 'swing') {
+    let gmax = 0, k = 0;
+    for (let i = raw.length - 1; i >= 0 && raw[i].t >= t - 1000; i--) if (raw[i].t <= t - 100) { gmax = Math.max(gmax, Math.hypot(raw[i].gx, raw[i].gy, raw[i].gz)); k++; }
+    if (k >= 10 && gmax < SWING_TURN_MIN) { counted = false; noTurn = true; }
+  }
   let repInSet = 0, interval = 0;
   if (counted) {
     const inSet = reps.filter(r => r.counted && r.set === curSet);
@@ -1365,7 +1376,7 @@ function addRep(d) {
     interval = prev ? (d.devInterval || (t - prev.t)) : 0;
   } else if (!isPress) { outside++; }
   reps.push({ t, phase, set: curSet, repInSet, counted, devSet: d.devSet, devTotal: d.devTotal, peak: d.peak, interval,
-              gyroPk: d.gyroPk || 0, sweep: d.sweep || 0, gyroLaunch: d.gyroLaunch || 0 });
+              gyroPk: d.gyroPk || 0, sweep: d.sweep || 0, gyroLaunch: d.gyroLaunch || 0, noTurn });
   if (counted && moveOf(curSet) === 'swing') vizRep(reps[reps.length - 1]);
   save(); render();
 }

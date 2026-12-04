@@ -5,6 +5,8 @@ execSync('g++ -std=c++17 -I tools/stubs -I firmware/kb_tracker tools/harness2.cp
 const LAT = 100;   // ms of BLE latency added to every packet
 // file, set, expected: 'full' (no short reps) or 'short' (all reps short except possibly the first of the set)
 const CASES = process.env.ONE ? JSON.parse(process.env.ONE) : [
+  // 4 Dec 20 kg (blind for counts and the full-swing flag): full two-hand front / back, one-hand R / L, and hard put-downs only ('none': nothing may count)
+  ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 1, 'full', 'front'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 2, 'full', 'front'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 3, 'full', 'back'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 4, 'full', 'back'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 9, 'full', 'back R'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 10, 'full', 'back L'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 11, 'full', 'back R'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 12, 'full', 'back L'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 7, 'none', 'put-downs'], ['kb_raw_20kg-test_2026-12-04-11-30-05.csv', 8, 'none', 'put-downs'],
   ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-29-57.csv', 1, 'full', 'back?'], ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-29-57.csv', 2, 'full', 'back?'], ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-29-57.csv', 3, 'full', 'back?'], ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-29-57.csv', 4, 'short', 'back?'],
   ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-16-16.csv', 1, 'full', 'front'], ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-16-16.csv', 2, 'short', 'front'],
   ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-16-16.csv', 3, 'short', 'front'], ['kb_raw_12kg-swing-halfvfullvbackvfront_2026-11-15-11-16-16.csv', 4, 'full', 'back'],
@@ -47,9 +49,9 @@ function load(f) {
       return { per: mine.map(r => [r.peak.toFixed(2), r.depth == null ? '-' : r.depth.toFixed(2), isShort(r) ? 'S' : '.', r.liveShort ? 'L' : '.']), n: mine.length, finalShort: mine.map(r => isShort(r) ? 1 : 0), liveShort: mine.map(r => r.liveShort ? 1 : 0) };
     }, { work, rp: reps, LAT });
     const sh = res.finalShort.slice(1), ls = res.liveShort.slice(1);   // interior reps must be exact; the first rep (from a standstill) is reported
-    const first = res.finalShort[0] === (want === 'short' ? 1 : 0) ? 'first rep ok' : 'first rep WRONG'; firstBad += first.endsWith('WRONG') ? 1 : 0;
+    const first = want === 'none' ? '' : res.finalShort[0] === (want === 'short' ? 1 : 0) ? 'first rep ok' : 'first rep WRONG'; firstBad += first.endsWith('WRONG') ? 1 : 0;
     const nS = sh.reduce((a, c) => a + c, 0), nL = ls.reduce((a, c) => a + c, 0), m = sh.length;
-    const ok = m >= 8 && (want === 'full' ? nS === 0 : nS === m);
+    const ok = want === 'none' ? res.n === 0 : m >= 8 && (want === 'full' ? nS === 0 : nS === m);
     if (!ok) bad++;
     if (process.env.ONE) console.log(res.per.map((x, i) => (i + 1) + ':' + x.join('/')).join('  '));
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${f.slice(7, 32).padEnd(25)} set ${s} ${mount.padEnd(5)} ${want.padEnd(5)}: ${res.n} reps, final short ${nS}/${m}, live (peak only) short ${nL}/${m}, ${first}`);
