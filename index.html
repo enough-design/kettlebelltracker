@@ -777,7 +777,7 @@ const OHP = (() => {
   function cleanIdx(z, g, gx, t, s) {
     const n = g.length, sum = (arr, lo, hi) => { let v = 0; for (let j = Math.max(0, lo); j < Math.min(n, hi); j++) v += arr[j]; return v; };
     const cl = findPeaks(g, { height: AUTO_CLEAN, distance: 30 }).idx.filter(k =>
-      z[Math.min(n - 1, k + UP_WIN)] - z[Math.max(0, k - UP_WIN)] > 0 && Math.abs(sum(gx, k - 25, k + 25)) / FS >= NX_CLEAN && sum(g, k - 25, k + 25) / FS >= CLEAN_ROT && rackedAfter(s, k));
+      z[Math.min(n - 1, k + UP_WIN)] - z[Math.max(0, k - UP_WIN)] > 0 && Math.abs(sum(gx, k - 25, k + 25)) / FS >= CLEAN_NX && sum(g, k - 25, k + 25) / FS >= CLEAN_ROT && rackedAfter(s, k));
     for (let j = cl.length - 1; j > 0; j--)   // one clean can give two bursts (15 Nov 12:13 set 4, 0.6 s apart): keep the stronger
       if (t[cl[j]] - t[cl[j - 1]] < CLEAN_SEP) cl.splice(g[cl[j]] > g[cl[j - 1]] ? j - 1 : j, 1);
     return cl;
@@ -824,7 +824,9 @@ const OHP = (() => {
   // vertical axis) by 108 to 297 deg; a swing by under 40. Same with the Nano on the front or back face; abs() covers the other hand.
   // FLOAT_MIN was 0.29 s: with the Nano on the back full swings float 0.26-0.30 s and short ones 0.20-0.26 s (15 Nov), so most were missed.
   // Short swing: same rule as Swings mode (peak under 2.1 g or float depth above 0.26 g); was depth above 0.18 g, which flagged back-mounted full swings.
-  const BOUNCE_AFTER = 2.5, CLEAN_SEP = 1.0, CLEAN_QUIET = 0.9, FLOAT_MIN = 0.2, AUTO_CLEAN = 350, CLEAN_ROT = 210, NX_CLEAN = 80, UP_WIN = 15, SWING_PEAK = 2.1, SWING_DEPTH = 0.28;
+  // CLEAN_NX (11 Dec): a clean needs a net twist of 115 deg or more about the handle (real cleans 132-490 deg on 145 labelled sets; one-hand
+  // left swings 82-99 deg were read as cleans at the old 80). SWING_NX: see the one-hand swing note in labelSet.
+  const BOUNCE_AFTER = 2.5, CLEAN_SEP = 1.0, CLEAN_QUIET = 0.9, FLOAT_MIN = 0.2, AUTO_CLEAN = 350, CLEAN_ROT = 210, NX_CLEAN = 80, CLEAN_NX = 115, SWING_NX = 115, UP_WIN = 15, SWING_PEAK = 2.1, SWING_DEPTH = 0.28;
   function labelSet(s, tmax = Infinity) {
     const n = s.ax.length; if (n < 4 * FS) return { swings: [], cleans: [], presses: [] };
     const z = heightTrace(s), g = s.gm, gx = s.gx, t = s.t, a = new Float64Array(n);
@@ -836,7 +838,7 @@ const OHP = (() => {
       for (let j = Math.max(0, k - 50); j < Math.min(n, k + 38); j++) { if (a[j] < 0.55) { run++; if (run > best) best = run; } else run = 0; if (a[j] < amin) amin = a[j]; }
       for (let j = Math.max(0, k - 75); j < Math.max(1, k - 10); j++) if (g[j] > mv) mv = g[j];
       const rot = sum(g, k - 38, k + 13) / FS, nx = Math.abs(sum(gx, k - 38, k + 13)) / FS, fl = best / FS;
-      return { k, t: t[k], fl, amin, apk, rot, nx, pre: maxBefore(g, k), mv, swingLike: fl >= FLOAT_MIN && rot >= 100 && nx < NX_CLEAN };
+      return { k, t: t[k], fl, amin, apk, rot, nx, pre: maxBefore(g, k), mv, swingLike: fl >= FLOAT_MIN && rot >= 100 && nx < NX_CLEAN, looseSwing: fl >= FLOAT_MIN && rot >= 100 && nx < SWING_NX };
     });
     // clean: a hard twist about the x axis while the bell is rising
     const cl = cleanIdx(z, g, gx, t, s);
@@ -844,8 +846,12 @@ const OHP = (() => {
     // walk through the set in time order: a press needs the bell racked, i.e. the last clean is more recent than the last swing
     // arm moving before the press, not counting the clean's own burst (a pause in the rack after a clean read as a press, 15 Nov 12:13)
     const mvAfterClean = h => { let m = 0; for (let j = Math.max(0, h.k - 75); j < Math.max(1, h.k - 10); j++) if (!ct.some(c => t[j] - c >= -0.5 && t[j] - c < CLEAN_QUIET) && g[j] > m) m = g[j]; return m; };
-    let lastSwing = -1e9;
+    let lastSwing = -1e9, lastPress = -1e9;
     H.forEach(h => {
+      // One-hand swings (11 Dec): a left-hand swing twists about the handle by 80-99 deg, past NX_CLEAN. Such a hump still counts as a swing
+      // inside a run of swings: nothing but swings since the last clean (or no clean yet). Straight after a clean or a press it does not
+      // (the first press out of a clean and a put-down after presses twist as much: 13 Nov 16:53 set 3, 1 Dec 12:38 set 6, 4 Dec 12:05 set 4).
+      if (!h.swingLike && h.looseSwing) { const lc = ct.filter(c => c < h.t).pop(); if ((lc == null || lastSwing > lc) && lastSwing >= lastPress) h.swingLike = true; }
       // Rack bounce (1 Dec 14:43): settling the bell after a clean, with a small upward bounce onto the shoulder, makes a rise that passes as
       // a press. It ends in a jolt as the bell lands (423-543 dps, 0.14-0.17 s after the top, sets 4 and 5); a real press straight out of a clean
       // is smooth at lockout (at most 236 dps from 0.2 s before to 0.5 s after the top, 18 examples). So a rise within 2.5 s after a clean
@@ -857,6 +863,7 @@ const OHP = (() => {
       h.press = feat && before.length > 0 && before[before.length - 1] > lastSwing;
       if (h.swingLike && ct.some(c => h.t - c >= 0 && h.t - c < CLEAN_GUARD)) h.swingLike = false;   // the top of a clean, already counted as a clean
       if (!h.press && h.swingLike) lastSwing = h.t;
+      if (h.press) lastPress = h.t;
     });
     for (let j = H.length - 2; j >= 0; j--)   // a press-looking hump right before a swing is the start of the swing run
       if (H[j].press && !H[j + 1].press && H[j + 1].swingLike && H[j + 1].t - H[j].t <= SWING_GAP) H[j].press = false;
@@ -957,7 +964,7 @@ function finalizeAuto(set) {
 //   put-down (two counted live without this, 15 Nov) unless the bell was clearly hanging before it (|ax| > 0.90): then the hand has
 //   changed (16:27 set 4, switch mid-set) and the direction follows it. A 'hanging before' check was dropped (15 Nov 16:05): left-hand cleans straight out of a drop start tilted (0.73-0.81).
 // Cleans less than 1 s after a counted clean are ignored. The exact offline count replaces the live one at Rest or Stop.
-const CF = { PK: 350, NX: 80, ROT: 210, AFTER: 0.885, SEP: 1.0, SWITCH: 0.90 };
+const CF = { PK: 350, NX: 115,   /* 11 Dec: was 80, one-hand left swings passed */ ROT: 210, AFTER: 0.885, SEP: 1.0, SWITCH: 0.90 };
 let cleanFast = { set: 0, base: 0, i: 0, n: 0, lastK: -1e9, times: [], dir: 0, hands: [] };
 function updateCleanFast() {
   if (phase !== 'work' || moveOf(curSet) !== 'clean') return false;
