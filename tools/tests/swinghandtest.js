@@ -20,6 +20,7 @@ const CASES = [
   ...[[1, 'R'], [2, 'L'], [3, 'R'], [4, 'L'], [5, 'RL10'], [6, 'RL10']].map(([s, h]) => ['kb_raw_2hs-and-single-hs_2026-12-12-11-50-39.csv', s, 'B', h]),
   ...[[1, '2H'], [2, 'R'], [3, 'L'], [4, 'RL10']].map(([s, h]) => ['kb_raw_2hs-and-single-hs_2026-12-12-11-59-31.csv', s, 'B', h]),
   ...[[1, '2H'], [2, 'R'], [3, 'L'], [4, 'R'], [5, 'L']].map(([s, h]) => ['kb_raw_2hs-and-single-hs_2026-12-12-12-22-25.csv', s, 'F', h]),
+  ...[[1, '2H'], [2, 'R'], [3, 'L'], [4, '2H']].map(([s, h]) => ['kb_raw_2hs-and-single-hs_2026-12-12-12-53-03.csv', s, 'B', h]),   // first live test in the page: all right
 ];
 // expected hand of swing i (1-based); null = either (a switch)
 const want = (pat, i) => {
