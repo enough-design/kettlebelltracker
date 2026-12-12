@@ -931,12 +931,46 @@ const OHP = (() => {
       const press = rot > ROT_MIN && rot < ROT_MAX && pre < PRE_MAX && mv >= MOVE_MIN   // arm moving before the peak
         && bursts.some(b => b < t[k])                                                    // a clean earlier in the set: the bell has been racked
         && !bursts.some(b => t[k] - b >= 0 && t[k] - b < guard);
-      return { k, t: t[k], rot, pre, press };
+      const squat = press && squatLike(s, z, k);
+      return { k, t: t[k], rot, pre, press: press && !squat, squat };
     });
     for (let i = H.length - 2; i >= 0; i--)   // the first swings of a run rotate little: drop a press-looking hump right before a swing
-      if (H[i].press && !H[i + 1].press && H[i + 1].t - H[i].t <= SWING_GAP && H[i + 1].pre < CLEAN) H[i].press = false;
+      if (H[i].press && !H[i + 1].press && !H[i + 1].squat && H[i + 1].t - H[i].t <= SWING_GAP && H[i + 1].pre < CLEAN) H[i].press = false;
     return { z, H };
   }
+  // ---- Press vs racked squat (12 Dec) ----
+  // From the rack to the top of a press the forearm turns (palm in at the rack, palm forward at lockout), so the bell twists about the
+  // vertical axis; in a racked squat the rack hold does not change. Twist = rotation about the vertical (gravity at the low point before
+  // the top), from the gyro, low point -> top; twMax = the largest such twist from the low point before to the low point after.
+  // All labelled data (tools/analysis/press_squat_twist.js): squats 0-16 deg rack -> top (128 humps Press mode counted in squat sets),
+  // presses median 50 deg, 90% above 30. A hump with twist < 17 and twMax < 20 is a squat, not a press: 0 / 128 squats read as presses,
+  // 3 / 387 presses lost (all 12 Nov 22:57 set 3, slow strict 12 kg). Thin margin (squats up to 16): someone pressing with the palm
+  // facing in all the way would read as squats. Each press's twist goes in the reps CSV (press_twist_deg).
+  const SQ_TWIST = 17, SQ_TWIST_MAX = 20, TW_BURST = 300, DEG = Math.PI / 180;
+  function pressTwist(s, z, k) {
+    const n = s.ax.length; let li = k, ri = k;
+    for (let j = Math.max(0, k - 2 * FS); j < k; j++) if (z[j] < z[li]) li = j;
+    for (let j = k; j < Math.min(n, k + 2 * FS); j++) if (z[j] < z[ri]) ri = j;
+    // the first rep after a clean: its low point can fall inside the clean, whose own twist is not the press's. Start after the
+    // last clean-sized burst (>= 300 dps) before the top; and end before a put-down twist after it
+    for (let j = k - 1; j > li; j--) if (s.gm[j] >= TW_BURST) { li = Math.min(k - 1, j + 5); break; }
+    for (let j = k; j < ri; j++) if (s.gm[j] >= TW_BURST) { ri = j; break; }
+    let g = [0, 0, 0]; for (let i = Math.max(0, li - 3); i <= Math.min(n - 1, li + 3); i++) { g[0] += s.ax[i]; g[1] += s.ay[i]; g[2] += s.az[i]; }
+    const L = Math.hypot(g[0], g[1], g[2]) || 1; g = g.map(v => v / L);
+    let q = [1, 0, 0, 0], twist = 0, twMax = 0;
+    for (let i = li; i < ri && i < n - 1; i++) {
+      const dt = s.t[i + 1] - s.t[i], wx = s.gx[i] * DEG, wy = s.gy[i] * DEG, wz = s.gz[i] * DEG, w = Math.hypot(wx, wy, wz);
+      if (w * dt > 1e-9) { const h = w * dt / 2, c = Math.cos(h), sn = Math.sin(h) / w, d = [c, wx * sn, wy * sn, wz * sn];
+        q = [q[0] * d[0] - q[1] * d[1] - q[2] * d[2] - q[3] * d[3], q[0] * d[1] + q[1] * d[0] + q[2] * d[3] - q[3] * d[2],
+             q[0] * d[2] - q[1] * d[3] + q[2] * d[0] + q[3] * d[1], q[0] * d[3] + q[1] * d[2] - q[2] * d[1] + q[3] * d[0]];
+        const m = Math.hypot(...q); q = q.map(v => v / m); }
+      let a = 2 * Math.atan2(q[1] * g[0] + q[2] * g[1] + q[3] * g[2], q[0]) / DEG; a = ((a + 540) % 360) - 180;
+      if (i + 1 === k) twist = Math.abs(a);
+      if (Math.abs(a) > twMax) twMax = Math.abs(a);   // to the low point after: many presses keep turning just after the top (up to the top only: Press mode 43 / 50)
+    }
+    return { twist, twMax };
+  }
+  function squatLike(s, z, k) { const w = pressTwist(s, z, k); return w.twist < SQ_TWIST && w.twMax < SQ_TWIST_MAX; }
   function nearPutDown(s, k) {   // a twist >= 350 dps from 0.2 s before to 0.5 s after a hump top: the bell being put down
     for (let j = Math.max(0, k - PUTDOWN_PRE * FS); j <= Math.min(s.gm.length - 1, k + PUTDOWN_W * FS); j++) if (s.gm[j] >= PUTDOWN_G) return true;
     return false;
@@ -986,7 +1020,7 @@ const OHP = (() => {
     // put-downs are dropped here too (16 Nov 11:02 set 3: a false hump just before an end-of-set put-down was an 11th press); the same
     // put-down can hide a real press next to it in the whole-set trace, which the live count catches: finalizePress merges the two
     const p = H.filter(h => h.press && !nearPutDown(s, h.k)).map(h => h.k), r = rise(z, p), sh = shortFlags(r), tm = pressTiming(z, p), cl = cleanIdx(z, s.gm, s.gx, s.t, s);
-    return p.map((k, i) => ({ k, t: s.t[k], rise: r[i], short: sh[i], h90: tm[i].h90, tUp: tm[i].tUp, cnx: lastCleanBefore(cl, s.gx, s.t, s.t[k]) }));
+    return p.map((k, i) => ({ k, t: s.t[k], rise: r[i], short: sh[i], h90: tm[i].h90, tUp: tm[i].tUp, cnx: lastCleanBefore(cl, s.gx, s.t, s.t[k]), twist: pressTwist(s, z, k).twist }));
   }
   // Live (provisional) count: humps older than LIVE_LAG s; reports how many non-press humps (cleans, swings) have been seen
   function liveReps(s) {
@@ -1042,6 +1076,7 @@ const OHP = (() => {
       const feat = mvAfterClean(h) >= MOVE_MIN && h.rot > ROT_MIN && h.rot < ROT_MAX && h.pre < PRE_MAX && h.mv >= MOVE_MIN && h.nx < NX_CLEAN && !ct.some(c => h.t - c >= 0 && h.t - c < CLEAN_GUARD) && !rackBounce;
       const before = ct.filter(c => c < h.t);
       h.press = feat && before.length > 0 && before[before.length - 1] > lastSwing;
+      if (h.press && squatLike(s, z, h.k)) { h.press = false; h.squat = true; h.swingLike = false; }   // a racked squat, not a press or a swing (12 Dec; not counted in Auto yet)
       if (h.swingLike && ct.some(c => h.t - c >= 0 && h.t - c < CLEAN_GUARD)) h.swingLike = false;   // the top of a clean, already counted as a clean
       if (!h.press && h.swingLike) lastSwing = h.t;
       if (h.press) lastPress = h.t;
@@ -1051,10 +1086,11 @@ const OHP = (() => {
     const P = H.filter(h => h.press), r = rise(z, P.map(h => h.k)), sh = shortFlags(r), tm = pressTiming(z, P.map(h => h.k));
     return {
       swings: H.filter(h => h.swingLike && !h.press && h.t <= tmax).map((h, i) => ({ k: h.k, t: h.t, depth: h.amin, apk: h.apk, short: (i > 0 && h.apk < SWING_PEAK) || h.amin > SWING_DEPTH })),
+      squatLike: H.filter(h => h.squat && h.t <= tmax).map(h => ({ k: h.k, t: h.t, ...pressTwist(s, z, h.k) })),   // rejected as presses (not counted in Auto yet)
       cleans: cl.filter(k => t[k] <= tmax).map(k => ({ k, t: t[k], nx: cleanNx(gx, k), tflip: flipWidth(g, k) })),
       // short presses not flagged in Auto: in mixed sets the measured press height climbs through the set (15 Nov 12:13: 55 -> 112 cm
       // on full presses), so the relative-height rule flagged full presses. Overhead press mode still flags them.
-      presses: P.map((h, i) => ({ k: h.k, t: h.t, rise: r[i], short: null, cnx: lastCleanBefore(cl, gx, t, h.t), h90: tm[i].h90, tUp: tm[i].tUp })).filter(q => q.t <= tmax)
+      presses: P.map((h, i) => ({ k: h.k, t: h.t, rise: r[i], short: null, cnx: lastCleanBefore(cl, gx, t, h.t), h90: tm[i].h90, tUp: tm[i].tUp, twist: pressTwist(s, z, h.k).twist })).filter(q => q.t <= tmax)
     };
   }
   // ---- Racked squat (4 Dec 2026) ----
@@ -1088,7 +1124,7 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
         && r.turn < SQUAT_MAX_TURN);                 // and the bell steady: the rack between two presses reads as a deep dip, but turns more
   }
   const squatLiveReps = s => s.ax.length ? squatReps(s, s.t[s.ax.length - 1] - SQUAT_LAG) : [];
-  const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps };
+  const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps, pressTwist };
   return OHP;
 })();
 /* OHP-DETECTOR END */
@@ -1120,7 +1156,7 @@ function updatePressLive() {
 function finalizePress(set) {
   if (!set || moveOf(set) !== 'press') return;
   const s = pressSamples(set); if (!s.t.length) return;
-  const reps = OHP.finalReps(s).map(r => ({ t: s.epoch[r.k], rise: r.rise, short: r.short, h90: r.h90, tUp: r.tUp, hand: handOf(r.cnx) }));
+  const reps = OHP.finalReps(s).map(r => ({ t: s.epoch[r.k], rise: r.rise, short: r.short, h90: r.h90, tUp: r.tUp, hand: handOf(r.cnx), twist: r.twist }));
   // final count = the larger of the whole-set count and the live count (neither has run above the truth on any labelled set; the live
   // count catches a press the whole-set trace can lose next to a put-down, 16 Nov 11:02 set 2). Live press times drift up to about 1 s
   // from the whole-set ones, so an extra press takes the live press furthest from every final press.
@@ -1157,7 +1193,7 @@ function finalizeAuto(set) {
   let face = L.cleans.length || L.presses.length ? -1 : swingFace(sf.filter((x, i) => !L.swings[i].short));   // a clean or press means the back face
   if (face == null) face = swingFaceMemo; else swingFaceMemo = face;
   setMeta[set].auto = { swings: L.swings.map((r, i) => ({ t: ep(r), depth: r.depth, short: r.short, hand: swingHand(sf[i], face) })), cleans: L.cleans.map(r => ({ t: ep(r), hand: handOf(r.nx), tflip: r.tflip })),
-                        presses: L.presses.map(r => ({ t: ep(r), rise: r.rise, short: r.short, hand: handOf(r.cnx) })) };   // Auto presses: hand only (no power, see LIMB-MODEL)
+                        presses: L.presses.map(r => ({ t: ep(r), rise: r.rise, short: r.short, hand: handOf(r.cnx), twist: r.twist })) };   // Auto presses: hand only (no power, see LIMB-MODEL)
 }
 // ---- Cleans mode: real-time clean count (15 Nov) ----
 // A clean is counted 0.6 s after its gyro burst, as the bell lands in the rack, without the height trace:
@@ -1796,7 +1832,7 @@ $('btnCsv').onclick = () => {
     const m = setMeta[s];
     const ar = [];
     if (m.auto) AUTO_KEYS.filter(key => moveOf(s) !== 'clean' || key === 'cleans').forEach(key => m.auto[key].forEach((r, i) => ar.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
-      movement: key.slice(0, -1).replace('presse', 'press'), set_mode: moveOf(s), press_height_cm: r.rise != null ? (r.rise * 100).toFixed(0) : '', float_depth_g: r.depth != null ? r.depth.toFixed(2) : '', short_rep: r.short == null ? '' : (r.short ? 1 : 0),
+      movement: key.slice(0, -1).replace('presse', 'press'), set_mode: moveOf(s), press_height_cm: r.rise != null ? (r.rise * 100).toFixed(0) : '', press_twist_deg: r.twist != null ? r.twist.toFixed(0) : '', float_depth_g: r.depth != null ? r.depth.toFixed(2) : '', short_rep: r.short == null ? '' : (r.short ? 1 : 0),
       ...limbCols(key === 'cleans' ? 'clean' : '', r, kgForSet(s), used), hand_detected: r.hand || '',
       your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() })));
     ar.sort((x, y) => x.time < y.time ? -1 : 1).forEach(r => rows.push(r));   // in the order they happened
@@ -1804,7 +1840,7 @@ $('btnCsv').onclick = () => {
       movement: 'squat', set_mode: 'squat', squat_depth_cm: (r.depth * 100).toFixed(0), your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() }));
     if (!m.press) return;
     m.press.reps.forEach((r, i) => rows.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
-      movement: 'press', set_mode: 'press', press_height_cm: (r.rise * 100).toFixed(0), short_rep: r.short ? 1 : 0,
+      movement: 'press', set_mode: 'press', press_height_cm: (r.rise * 100).toFixed(0), press_twist_deg: r.twist != null ? r.twist.toFixed(0) : '', short_rep: r.short ? 1 : 0,
       ...limbCols('press', r, kgForSet(s), used), hand_detected: r.hand || '',
       your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() }));
   });
@@ -1820,7 +1856,7 @@ $('btnCsv').onclick = () => {
   });
   download(fname('reps'), csv(rows, ['time', 'phase', 'set', 'rep_in_set', 'counted', 'full_swing', 'device_set', 'device_total', 'peak_g', 'interval_ms',
     'gyro_peak_dps', 'sweep_deg', 'gyro_launch_dps', 'bell_kg', 'radius_measured_m', 'radius_used_m', 'speed_ms', 'energy_j', 'power_w', 'power_time_s', 'hand_detected', 'in_balance', 'movement', 'set_mode', 'press_height_cm', 'squat_depth_cm', 'float_depth_g', 'short_rep', 'your_count', 'hand', 'workout_id', 'style', 'look_pref', 'look_comment', 'set_description', 'session_name', 'description',
-    'hr_at_rep', 'set_hr_avg', 'set_hr_peak', 'set_hr_end', 'rest_hr_drop60']));
+    'hr_at_rep', 'set_hr_avg', 'set_hr_peak', 'set_hr_end', 'rest_hr_drop60', 'press_twist_deg']));
 };
 // pressure_pa for each raw row: the latest barometer reading taken at or before the row's device time (both on the Nano's
 // clock), if within 100 ms; empty without a barometer (firmware v4). Readings are 50 Hz, raw rows about 100 Hz.
@@ -1878,13 +1914,13 @@ function render() {
   $('repsInSet').style.fontSize = auto ? '44px' : '';
   $('move').disabled = phase === 'work';
   $('moveHint').textContent = squatM
-    ? 'Racked squat: start with a clean into the rack; each squat (bell down and back up with you, arm still) is counted as you stand up. Do not press in a squat set: a press is not told apart. Nano on the back face of the bell.'
+    ? 'Racked squat: start with a clean into the rack; each squat (bell down and back up with you, arm still) is counted as you stand up. Presses, half squats and rack adjustments are not counted. Nano on the back face of the bell.'
     : cleanM
     ? 'Cleans: each clean counted as the bell lands in the rack; the count is re-checked when you press Rest or Stop. Nano on the back face of the bell.'
     : auto
     ? 'Auto-detect (trial): the page labels each rep as a swing, a clean or a press from the raw stream, a few seconds behind you. Exact counts appear when you press Rest or Stop. Please note what you actually did in the set notes so the labels can be checked.'
     : press
-    ? 'Press: reps counted from the bell\'s up-and-down movement; each rep appears about 3 seconds after you finish it. Start each set with a clean. Cleans and swings in the same set are recognised and not counted as presses. The exact count is shown when you press Rest or Stop.'
+    ? 'Press: reps counted from the bell\'s up-and-down movement; each rep appears about 3 seconds after you finish it. Start each set with a clean. Cleans, swings and racked squats in the same set are recognised and not counted as presses (squats are not counted yet). The exact count is shown when you press Rest or Stop.'
     : 'Swings: reps counted live and flagged if short.';
   $('repsShort').textContent = squatM
     ? (phase === 'work' && moveOf(curSet) === 'squat' ? 'live count' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, count may be off' : '') : (setMeta[curSet] && setMeta[curSet].squat ? 'final count' : ''))
