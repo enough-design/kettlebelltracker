@@ -599,7 +599,8 @@ async function openGatt() {
   rawOn = false; updateRawBtn();
   $('btnRaw').disabled = false; $('btnReset').disabled = false;
   $('btnConnect').textContent = 'Disconnect';
-  setStatus('Connected to ' + device.name);
+  setStatus('Connected to ' + device.name + (baroC ? ' (firmware v5: barometer)' : ''));
+  paintBaro();
   if (phase !== 'idle') enableRaw();
 }
 
@@ -618,7 +619,7 @@ $('btnConnect').onclick = async () => {
 
 function connected() { return device && device.gatt && device.gatt.connected && cmdC; }
 
-function resetRawStats() { rawStats = { packets: 0, lost: 0, lastSeq: null, times: [], perPacket: 0 }; }
+function resetRawStats() { rawStats = { packets: 0, lost: 0, lastSeq: null, times: [], perPacket: 0, startedAt: Date.now() }; }
 
 async function enableRaw() {
   if (!connected() || rawOn) return;
@@ -1726,7 +1727,14 @@ function onBaro(dv) {
 function baroMean(t0, t1) { let s = 0, n = 0; for (let i = baro.length - 1; i >= 0 && baro[i].t >= t0; i--) if (baro[i].t <= t1) { s += baro[i].pa; n++; } return n ? s / n : null; }
 function paintBaro() {
   const el = $('baroInfo'); if (!el) return;
-  if (!baro.length) { el.textContent = ''; return; }
+  if (!baro.length) {   // say why there is no pressure line (12 Dec: James saw nothing after flashing v5)
+    el.textContent = !connected() ? '' : !baroC
+      ? 'Barometer: this connection offers no pressure channel. Firmware v4, or the computer remembers the Nano from before v5: turn Bluetooth off and on (on a Mac: Control Centre > Bluetooth), reload the page, reconnect.'
+      : !rawOn ? 'Barometer: found (firmware v5), readings start with the raw stream'
+      : Date.now() - (rawStats.startedAt || Date.now()) > 3000 ? 'Barometer: channel found but no readings: on the Serial Monitor the Nano says whether it found the sensor (\'Barometer not found\')'
+      : 'Barometer: waiting for readings…';
+    return;
+  }
   const now = baro[baro.length - 1].t, p = baroMean(now - 500, now);
   const ref = phase === 'work' && phaseStart ? baroMean(phaseStart, phaseStart + 1000) : baroMean(baro[0].t, baro[0].t + 1000);
   const h = p != null && ref != null && now > (phase === 'work' ? phaseStart : baro[0].t) + 1000 ? (ref - p) / PA_PER_M : null;
@@ -1973,7 +1981,7 @@ setInterval(() => {
   $('phaseTime').textContent = phase === 'idle' ? '–' : mmss(Date.now() - phaseStart);
   if (phase === 'work' && autoLike(moveOf(curSet))) { updateAutoLive(); render(); }
   if (phase === 'rest') render(); // keeps the rest column ticking
-  updateRawInfo(); paintHR();
+  updateRawInfo(); paintHR(); if (!baro.length) paintBaro();
   if (window.__uv) { window.__uv.afterTick(); window.__uv.tick(); }
 }, 500);
 setInterval(() => {   // Press mode live count every 0.25 s

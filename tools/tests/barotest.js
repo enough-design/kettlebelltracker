@@ -23,6 +23,9 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
     await page.goto('file://' + process.cwd() + '/index.html#dev'); await page.evaluate(() => localStorage.clear()); await page.reload();
     await page.click('#btnConnect'); await page.waitForTimeout(200);
     ck(/Connected/.test(await page.textContent('#status')), `${fw}: connects (${await page.textContent('#status')})`);
+    await page.waitForTimeout(1200);
+    const hint = await page.textContent('#baroInfo');
+    ck(fw === 'v5' ? /found \(firmware v5\)/.test(hint) && /firmware v5: barometer/.test(await page.textContent('#status')) : /offers no pressure channel/.test(hint), `${fw}: barometer status explained before the set: "${hint.slice(0, 70)}"`);
     await page.click('#btnStart'); await page.waitForTimeout(300);
     const notif = await page.evaluate(() => window.__notif || []);
     ck(fw === 'v5' ? notif.includes('4b420005') : !notif.includes('4b420005'), `${fw}: pressure notifications ${fw === 'v5' ? 'started' : 'not asked for'} (${notif.join(' ')})`);
@@ -48,7 +51,7 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
       const m = r.info.match(/height ([+-]\d+) cm vs the start of the set/);
       ck(r.nb === 200, `v5: 200 pressure readings kept (${r.nb})`);
       ck(/Air pressure 1013\.\d\d hPa/.test(r.info) && m && Math.abs(+m[1] - 60) <= 3, `v5: live readout shows the 60 cm lift: "${r.info}"`);
-    } else ck(r.info === '' && r.nb === 0, `v4: no pressure readout ("${r.info}")`);
+    } else ck(/offers no pressure channel/.test(r.info) && !/Air pressure/.test(r.info) && r.nb === 0, `v4: no pressure readout, the reason shown instead`);
     await page.click('#btnStop'); await page.waitForTimeout(200);
     const k = downloads.length; await page.click('#btnRawCsv'); for (let i = 0; i < 30 && downloads.length === k; i++) await page.waitForTimeout(100);
     const R = parseCsv(fs.readFileSync(await downloads[k].path(), 'utf8'));
