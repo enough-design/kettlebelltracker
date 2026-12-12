@@ -6,13 +6,13 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
 (async () => {
   const b = await chromium.launch(); let fail = 0, n = 0;
   const ck = (ok, msg) => { n++; if (!ok) { fail++; console.log('  FAIL: ' + msg); } else console.log('  ok   ' + msg); };
-  for (const fw of ['v4', 'v5']) {
+  for (const fw of ['v4', 'v5', 'v5-nosensor']) {
     console.log(`-- firmware ${fw}`);
     const ctx = await b.newContext({ acceptDownloads: true });
     await ctx.addInitScript(fw => {
       const mk = uuid => { const L = []; return { uuid, L, addEventListener: (e, f) => L.push(f), startNotifications: async () => { window.__notif = (window.__notif || []).concat(uuid); }, stopNotifications: async () => {},
         writeValue: async v => { window.__cmds = (window.__cmds || []).concat([...new Uint8Array(v.buffer || v)]); }, fire(dv) { L.forEach(f => f({ target: { value: dv } })); } }; };
-      const C = {}; ['4b420002', '4b420003', '4b420004'].concat(fw === 'v5' ? ['4b420005'] : []).forEach(k => C[k] = mk(k));
+      const C = {}; ['4b420002', '4b420003', '4b420004'].concat(fw !== 'v4' ? ['4b420005'] : []).forEach(k => C[k] = mk(k));
       window.__C = C;
       const svc = { getCharacteristic: async u => { const c = C[u.slice(0, 8)]; if (!c) throw new DOMException('No Characteristics matching UUID', 'NotFoundError'); return c; } };
       const dev = { name: 'KB-Tracker', addEventListener() {}, gatt: { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryService: async () => svc }; }, disconnect() { dev.gatt.connected = false; } } };
@@ -24,6 +24,14 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
     await page.click('#btnConnect'); await page.waitForTimeout(200);
     ck(/Connected/.test(await page.textContent('#status')), `${fw}: connects (${await page.textContent('#status')})`);
     await page.waitForTimeout(1200);
+    if (fw === 'v5-nosensor') {
+      await page.click('#btnRaw'); await page.waitForTimeout(200);
+      await page.evaluate(() => { const b = new Uint8Array([1, 0, 0, 0, 0, 0x00]); __C['4b420005'].fire(new DataView(b.buffer)); });
+      const h = await page.textContent('#baroInfo');
+      ck(/cannot find the pressure sensor \(it answered 0x00, expected 0xB1\)/.test(h) && await page.evaluate(() => baro.length === 0), `v5-nosensor: the Nano's 'sensor missing' packet is shown: "${h.slice(0, 90)}"`);
+      ck(errs.length === 0, `v5-nosensor: no page errors ${errs.join(' | ')}`);
+      await ctx.close(); continue;
+    }
     const hint = await page.textContent('#baroInfo');
     ck(fw === 'v5' ? /found \(firmware v5\)/.test(hint) && /firmware v5: barometer/.test(await page.textContent('#status')) : /offers no pressure channel/.test(hint), `${fw}: barometer status explained before the set: "${hint.slice(0, 70)}"`);
     await page.click('#btnStart'); await page.waitForTimeout(300);

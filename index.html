@@ -1711,8 +1711,11 @@ function onRaw(dv) {
   if (updateCleanFast()) { vizCleanCount(); render(); }
 }
 // Pressure packet (v5): u32 t0 (device millis), u8 count, then count x (u8 dtMs, i24 counts); Pa = counts / 40.96
+let baroMissing = null;   // WHO_AM_I answer the Nano sends when it cannot find the barometer (packet with n = 0)
 function onBaro(dv) {
+  if (dv.byteLength >= 6 && dv.getUint8(4) === 0) { baroMissing = dv.getUint8(5); paintBaro(); return; }
   if (dv.byteLength < 9) return;
+  baroMissing = null;
   const arrival = Date.now(), t0 = dv.getUint32(0, true), n = Math.min(dv.getUint8(4), Math.floor((dv.byteLength - 5) / 4));
   const lastMs = t0 + dv.getUint8(5 + (n - 1) * 4);
   for (let i = 0; i < n; i++) {
@@ -1731,6 +1734,7 @@ function paintBaro() {
     el.textContent = !connected() ? '' : !baroC
       ? 'Barometer: this connection offers no pressure channel. Firmware v4, or the computer remembers the Nano from before v5: turn Bluetooth off and on (on a Mac: Control Centre > Bluetooth), reload the page, reconnect.'
       : !rawOn ? 'Barometer: found (firmware v5), readings start with the raw stream'
+      : baroMissing !== null ? `Barometer: the Nano cannot find the pressure sensor (it answered 0x${baroMissing.toString(16).toUpperCase().padStart(2, '0')}, expected 0xB1). It keeps trying every second.`
       : Date.now() - (rawStats.startedAt || Date.now()) > 3000 ? 'Barometer: channel found but no readings: on the Serial Monitor the Nano says whether it found the sensor (\'Barometer not found\')'
       : 'Barometer: waiting for readings…';
     return;

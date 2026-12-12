@@ -23,6 +23,9 @@ inline void digitalWrite(int,int){}
 inline int digitalRead(int){ return 0; }
 inline void delay(int){}
 struct SerialStub { void begin(int){} explicit operator bool() const { return false; }
+#ifndef HEX
+#define HEX 16
+#endif
   template<class T> void print(T, int=0){} template<class T> void println(T){} };
 inline SerialStub Serial;
 struct Pkt { std::string kind; std::vector<uint8_t> d; uint32_t at; };

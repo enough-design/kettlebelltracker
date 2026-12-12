@@ -44,7 +44,7 @@
     0x01 reset counts, 0x02 raw stream on, 0x03 raw stream off
 
   Pressure packet (v5, 12 Dec 2026) - characteristic ...0005, notify. Air pressure from the
-  board's LPS22HB barometer (internal I2C bus, address 0x5C), sampled at 50 Hz with its own
+  board's LPS22HB barometer (internal I2C bus, address 0x5C), sampled at 50 Hz (CTRL_REG1 0x4A) with its own
   low-pass filter (ODR/9), sent with the raw stream (on / off with commands 0x02 / 0x03).
   Separate characteristic, so pages written for v4 keep working and simply ignore it.
     header (5 bytes): u32 t0 (device millis of first sample, the same clock as the raw stream), u8 count
@@ -61,7 +61,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "v5 (+/-8 g, launch gyro at float start, barometer stream)"
+#define FW_VERSION "v5.1 (+/-8 g, launch gyro at float start, barometer stream 50 Hz, retries sensor)"
 
 // ---- IMU at +/-8 g ----
 // The library fixes the accelerometer at +/-4 g. This subclass uses the library's own hook
@@ -178,6 +178,8 @@ float    gx = 0, gy = 0, gz = 0;
 // ---- Barometer (LPS22HB on Wire1, 0x5C) ----
 uint16_t currentMtu();
 bool     baroOk = false;
+uint8_t  baroWho = 0;          // last WHO_AM_I answer (0xB1 expected); sent to the page if the sensor is missing
+uint32_t baroTriedAt = 0;
 struct BaroSample { uint32_t t; int32_t p; };
 BaroSample baroBuf[BARO_MAX];
 uint8_t  baroN = 0;
@@ -187,8 +189,10 @@ const uint8_t LPS_ADDR = 0x5C;
 uint8_t lpsRead(uint8_t reg) { Wire1.beginTransmission(LPS_ADDR); Wire1.write(reg); Wire1.endTransmission(false); Wire1.requestFrom(LPS_ADDR, (uint8_t)1); return Wire1.available() ? Wire1.read() : 0; }
 void lpsWrite(uint8_t reg, uint8_t v) { Wire1.beginTransmission(LPS_ADDR); Wire1.write(reg); Wire1.write(v); Wire1.endTransmission(); }
 void baroInit() {
-  if (lpsRead(0x0F) != 0xB1) return;   // WHO_AM_I
-  lpsWrite(0x10, 0x3A);                // CTRL_REG1: 50 Hz, low-pass filter on (ODR/9), block data update
+  baroWho = lpsRead(0x0F);             // WHO_AM_I
+  if (baroWho != 0xB1) return;
+  lpsWrite(0x10, 0x4A);                // CTRL_REG1: ODR 100 = 50 Hz, low-pass filter on (ODR/9), block data update
+                                       // (v5 first build wrote 0x3A = 25 Hz)
   baroOk = true;
 }
 // a new reading? (STATUS bit 0) -> 24-bit pressure in counts (hPa x 4096)
@@ -201,7 +205,7 @@ bool baroRead(int32_t& p) {
   p = (int32_t)v; return true;
 }
 #else
-void baroInit() {}
+void baroInit() { baroWho = 0; }
 bool baroRead(int32_t&) { return false; }
 #endif
 uint8_t baroTarget() {
@@ -221,9 +225,21 @@ void flushBaro() {
   baroChar.writeValue(pkt, BARO_HDR + baroN * BARO_SAMPLE);
   baroN = 0;
 }
+// Sensor missing: tell the page (a packet with n = 0 and the WHO_AM_I answer), so it does not need the Serial Monitor
+void sendBaroMissing() {
+  uint8_t pkt[BARO_HDR + 1]; uint32_t t0 = millis();
+  memcpy(&pkt[0], &t0, 4); pkt[4] = 0; pkt[5] = baroWho;
+  baroChar.writeValue(pkt, BARO_HDR + 1);
+}
 void pollBaro() {
-  if (!baroOk) return;
   uint32_t now = millis();
+  if (!baroOk) {                       // try again once a second (12 Dec: first v5 flash gave no readings)
+    if (now - baroTriedAt < 1000) return;
+    baroTriedAt = now; baroInit();
+    if (baroOk) Serial.println("Barometer LPS22HB found on retry: 50 Hz stream ready");
+    else if (rawOn && BLE.connected()) sendBaroMissing();
+    return;
+  }
   if (now - baroPolledAt < 5) return;   // the sensor makes a reading every 20 ms; check every 5 ms
   baroPolledAt = now;
   int32_t p;
@@ -434,7 +450,8 @@ void setup() {
   Serial.println(kbImu.rangeOk ? "Accelerometer range +/-8 g" : "WARNING: +/-8 g not set, running at the library default +/-4 g");
 #endif
   baroInit();   // after the IMU, which has started the internal I2C bus (Wire1)
-  Serial.println(baroOk ? "Barometer LPS22HB: 50 Hz stream ready" : "Barometer not found: no pressure stream");
+  if (baroOk) Serial.println("Barometer LPS22HB: 50 Hz stream ready");
+  else { Serial.print("Barometer not found (WHO_AM_I answered 0x"); Serial.print(baroWho, HEX); Serial.println(", expected 0xB1): retrying every second"); }
   if (!BLE.begin()) {
     // Slow blink = BLE failed
     while (true) { digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN)); delay(500); }
