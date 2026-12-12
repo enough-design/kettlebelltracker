@@ -1054,7 +1054,12 @@ const OHP = (() => {
   // from 1.2 s before to 1.5 s after a twist of 300 dps or more (the clean, and the put-down at the end: the bell starts down up to 0.8 s
   // before the put-down's twist and makes a dip about 0.9 s after it; the last real squat came 1.8 s or more before it). Tuned on 13 squat sets, 4 Dec (12 kg normal / slow / fast / shallow, 20 kg squats and knee bends): 13/13 exact with 0.15-0.2 m.
   // Squat mode does not tell squats from presses (do not press in a squat set); a thruster (squat into push press) is a press.
-  const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5, SQUAT_LAG = 0.5;
+  // SQUAT_MIN_DEPTH (12 Dec): the bell has to go down and come back up by 0.52 m or more (the depth below the rack on both sides of the
+// bottom, from the height trace) for a squat. Measured: rack adjustments 6-16 cm (one 47 cm, 12 Dec 13:20 set 7), a dip before a gentle
+// put-down 33 cm, half-depth squats 19-41 cm, knee bends 25-49 cm, 12 kg shallow squats 32-45 cm; full squats 58-85 cm (up to 157 where
+// the trace drifts). James (12 Dec): half-depth squats are not squats. So 0.52 sits between the deepest knee bend and the shallowest full squat.
+const SQUAT_MIN_DEPTH = 0.52;
+const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5, SQUAT_LAG = 0.5;
   function squatReps(s, tmax = Infinity) {
     const n = s.ax.length; if (n < 4 * FS) return [];
     const z = heightTrace(s), t = s.t, neg = Array.from(z, v => -v);
@@ -1063,7 +1068,8 @@ const OHP = (() => {
     return findPeaks(neg, { prominence: SQUAT_PROM, distance: 40 }).idx
       .filter(k => t[k] <= tmax && t[k] > bursts[0] + 1.0 && !bursts.some(b => t[k] - b > -SQUAT_BEFORE && t[k] - b < SQUAT_AFTER))
       .map(k => { let l = z[k], r = z[k]; for (let j = Math.max(0, k - 2 * FS); j < k; j++) l = Math.max(l, z[j]); for (let j = k; j < Math.min(n, k + 2 * FS); j++) r = Math.max(r, z[j]);
-        return { k, t: t[k], depth: Math.min(l, r) - z[k] }; });
+        return { k, t: t[k], depth: Math.min(l, r) - z[k] }; })
+      .filter(r => r.depth >= SQUAT_MIN_DEPTH);   // a full squat (12 Dec): shallower dips are adjustments, half squats, knee bends
   }
   const squatLiveReps = s => s.ax.length ? squatReps(s, s.t[s.ax.length - 1] - SQUAT_LAG) : [];
   const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps };
