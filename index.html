@@ -344,6 +344,7 @@
 <div class="status" id="status">Not connected</div>
 <div class="status" id="hrStatus">Heart rate: not connected (optional)</div>
 <div class="rawinfo" id="rawInfo">Raw stream off</div>
+<div class="rawinfo" id="baroInfo"></div>
 
 <div class="weight">
   <label for="kg">Kettlebell</label>
@@ -441,12 +442,17 @@ const SVC = '4b420001-7a6c-4f10-9d3e-2b1c5a6e8f01';
 const REP = '4b420002-7a6c-4f10-9d3e-2b1c5a6e8f01';
 const RAW = '4b420003-7a6c-4f10-9d3e-2b1c5a6e8f01';
 const CMD = '4b420004-7a6c-4f10-9d3e-2b1c5a6e8f01';
+const BARO = '4b420005-7a6c-4f10-9d3e-2b1c5a6e8f01';   // firmware v5 (12 Dec): air pressure, 50 Hz; absent on v4
 const G = 9.81;
 const RAW_HDR = 6, RAW_SAMPLE = 13;
 
 let device, repC, rawC, cmdC, rawOn = false, simTimer = null;
 let reps = [];     // {t, phase, set, repInSet, counted, devSet, devTotal, peak, interval, gyroPk, sweep, gyroLaunch}
 let raw = [];      // {t, ms, phase, set, ax, ay, az, gx, gy, gz}
+// Air pressure from the Nano's barometer (firmware v5): {t (page clock), ms (device clock, as raw), pa}. In memory only, like raw.
+// 1 m of height is about 11.8 Pa near the ground (air density 1.2 kg/m3 x 9.81), pressure falling as the bell goes up.
+let baro = [], baroC = null;
+const PA_PER_M = 11.8;
 let phases = [];   // {phase, set, t0, t1}
 let setMeta = {};  // set -> {movement, kg, trueReps}
 let curSet = 0, phase = 'idle', phaseStart = Date.now(), outside = 0;
@@ -585,6 +591,8 @@ async function openGatt() {
   repC = await svc.getCharacteristic(REP);
   rawC = await svc.getCharacteristic(RAW);
   cmdC = await svc.getCharacteristic(CMD);
+  baroC = null;
+  try { baroC = await svc.getCharacteristic(BARO); baroC.addEventListener('characteristicvaluechanged', e => onBaro(e.target.value)); } catch (e) { baroC = null; }   // v4 firmware: no barometer
   repC.addEventListener('characteristicvaluechanged', e => onRep(e.target.value));
   rawC.addEventListener('characteristicvaluechanged', e => onRaw(e.target.value));
   await repC.startNotifications();
@@ -614,12 +622,12 @@ function resetRawStats() { rawStats = { packets: 0, lost: 0, lastSeq: null, time
 
 async function enableRaw() {
   if (!connected() || rawOn) return;
-  try { resetRawStats(); await rawC.startNotifications(); await cmdC.writeValue(Uint8Array.of(2)); rawOn = true; updateRawBtn(); }
+  try { resetRawStats(); await rawC.startNotifications(); if (baroC) await baroC.startNotifications(); await cmdC.writeValue(Uint8Array.of(2)); rawOn = true; updateRawBtn(); }
   catch (e) { setStatus('Raw start failed: ' + e.message); }
 }
 async function disableRaw() {
   if (!connected() || !rawOn) return;
-  try { await cmdC.writeValue(Uint8Array.of(3)); await rawC.stopNotifications(); rawOn = false; updateRawBtn(); }
+  try { await cmdC.writeValue(Uint8Array.of(3)); await rawC.stopNotifications(); if (baroC) await baroC.stopNotifications(); rawOn = false; updateRawBtn(); }
   catch (e) { setStatus('Raw stop failed: ' + e.message); }
 }
 function updateRawBtn() {
@@ -651,7 +659,7 @@ $('btnReset').onclick = resetAll;
 async function resetAll() {
   if (!confirm('Reset device counts and clear this whole session?')) return;
   try { if (connected()) await cmdC.writeValue(Uint8Array.of(1)); } catch (e) {}
-  reps = []; raw = []; phases = []; setMeta = {}; curSet = 0; phase = 'idle'; outside = 0; phaseStart = Date.now();
+  reps = []; raw = []; baro = []; phases = []; setMeta = {}; curSet = 0; phase = 'idle'; outside = 0; phaseStart = Date.now();
   hr = []; hrBase = null; hrBaseN = 0; hrBaseRes = null; hrSave(true);
   resetRawStats();
   save(); updateButtons(); render();
@@ -1701,6 +1709,29 @@ function onRaw(dv) {
   if (rawStats.times.length > 200) rawStats.times.splice(0, rawStats.times.length - 200);
   if (updateCleanFast()) { vizCleanCount(); render(); }
 }
+// Pressure packet (v5): u32 t0 (device millis), u8 count, then count x (u8 dtMs, i24 counts); Pa = counts / 40.96
+function onBaro(dv) {
+  if (dv.byteLength < 9) return;
+  const arrival = Date.now(), t0 = dv.getUint32(0, true), n = Math.min(dv.getUint8(4), Math.floor((dv.byteLength - 5) / 4));
+  const lastMs = t0 + dv.getUint8(5 + (n - 1) * 4);
+  for (let i = 0; i < n; i++) {
+    const o = 5 + i * 4, ms = (t0 + dv.getUint8(o)) >>> 0;
+    let c = dv.getUint8(o + 1) | (dv.getUint8(o + 2) << 8) | (dv.getUint8(o + 3) << 16); if (c & 0x800000) c -= 0x1000000;
+    baro.push({ t: arrival - (lastMs - ms), ms, pa: c / 40.96 });
+  }
+  paintBaro();
+}
+// Live readout (diagnostics): pressure averaged over the last 0.5 s, and height relative to the first 1 s of the current set
+// (or, outside a set, to the first second after the stream started). For the table test: start a set with the bell on the floor.
+function baroMean(t0, t1) { let s = 0, n = 0; for (let i = baro.length - 1; i >= 0 && baro[i].t >= t0; i--) if (baro[i].t <= t1) { s += baro[i].pa; n++; } return n ? s / n : null; }
+function paintBaro() {
+  const el = $('baroInfo'); if (!el) return;
+  if (!baro.length) { el.textContent = ''; return; }
+  const now = baro[baro.length - 1].t, p = baroMean(now - 500, now);
+  const ref = phase === 'work' && phaseStart ? baroMean(phaseStart, phaseStart + 1000) : baroMean(baro[0].t, baro[0].t + 1000);
+  const h = p != null && ref != null && now > (phase === 'work' ? phaseStart : baro[0].t) + 1000 ? (ref - p) / PA_PER_M : null;
+  el.textContent = `Air pressure ${(p / 100).toFixed(2)} hPa` + (h != null ? ` · height ${h >= 0 ? '+' : ''}${Math.round(h * 100)} cm vs the ${phase === 'work' ? 'start of the set' : 'start of the stream'}` : '');
+}
 function vizCleanCount() {   // a tone and a CATCH for every new live clean
   if (phase !== 'work' || moveOf(curSet) !== 'clean' || cleanFast.set !== curSet) return;
   if (vizCleanSeen.set !== curSet) vizCleanSeen = { set: curSet, n: 0, t: -1e9, caught: false };
@@ -1775,10 +1806,25 @@ $('btnCsv').onclick = () => {
     'gyro_peak_dps', 'sweep_deg', 'gyro_launch_dps', 'bell_kg', 'radius_measured_m', 'radius_used_m', 'speed_ms', 'energy_j', 'power_w', 'power_time_s', 'hand_detected', 'in_balance', 'movement', 'set_mode', 'press_height_cm', 'squat_depth_cm', 'float_depth_g', 'short_rep', 'your_count', 'hand', 'workout_id', 'style', 'look_pref', 'look_comment', 'set_description', 'session_name', 'description',
     'hr_at_rep', 'set_hr_avg', 'set_hr_peak', 'set_hr_end', 'rest_hr_drop60']));
 };
+// pressure_pa for each raw row: the latest barometer reading taken at or before the row's device time (both on the Nano's
+// clock), if within 100 ms; empty without a barometer (firmware v4). Readings are 50 Hz, raw rows about 100 Hz.
+function baroAtRows() {
+  const out = new Array(raw.length).fill('');
+  if (!baro.length) return out;
+  let j = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ms = raw[i].ms;
+    if (j < baro.length && baro[j].ms > ms + 60000) j = 0;   // the Nano restarted (its clock went back to 0)
+    while (j + 1 < baro.length && baro[j + 1].ms <= ms && baro[j + 1].ms >= baro[j].ms) j++;
+    if (baro[j].ms <= ms && ms - baro[j].ms <= 100) out[i] = baro[j].pa.toFixed(2);
+  }
+  return out;
+}
 $('btnRawCsv').onclick = () => {
   if (!raw.length) { setStatus('No raw data yet - press Start set while connected'); return; }
-  const rows = raw.map(r => ({ ...r, t_epoch_ms: r.t, your_count: (setMeta[r.set] && setMeta[r.set].trueReps != null) ? setMeta[r.set].trueReps : '', set_description: setDesc(r.set), ...capCols() }));
-  download(fname('raw'), csv(rows, ['t_epoch_ms', 'ms', 'phase', 'set', 'ax', 'ay', 'az', 'gx', 'gy', 'gz', 'movement', 'bell_kg', 'your_count', 'set_description', 'session_name', 'description']));
+  const pr = baroAtRows();
+  const rows = raw.map((r, i) => ({ ...r, t_epoch_ms: r.t, your_count: (setMeta[r.set] && setMeta[r.set].trueReps != null) ? setMeta[r.set].trueReps : '', set_description: setDesc(r.set), ...capCols(), pressure_pa: pr[i] }));
+  download(fname('raw'), csv(rows, ['t_epoch_ms', 'ms', 'phase', 'set', 'ax', 'ay', 'az', 'gx', 'gy', 'gz', 'movement', 'bell_kg', 'your_count', 'set_description', 'session_name', 'description', 'pressure_pa']));
 };
 
 // One row per strap reading (about 1 a second). t_epoch_ms is the same clock as the raw CSV's t_epoch_ms, so the files line up.

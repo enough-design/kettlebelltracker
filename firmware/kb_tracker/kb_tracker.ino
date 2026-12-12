@@ -42,13 +42,26 @@
 
   Command (1 byte write) - characteristic ...0004
     0x01 reset counts, 0x02 raw stream on, 0x03 raw stream off
+
+  Pressure packet (v5, 12 Dec 2026) - characteristic ...0005, notify. Air pressure from the
+  board's LPS22HB barometer (internal I2C bus, address 0x5C), sampled at 50 Hz with its own
+  low-pass filter (ODR/9), sent with the raw stream (on / off with commands 0x02 / 0x03).
+  Separate characteristic, so pages written for v4 keep working and simply ignore it.
+    header (5 bytes): u32 t0 (device millis of first sample, the same clock as the raw stream), u8 count
+    then count x 4 bytes: u8 dtMs, i24 pressure (LPS22HB counts: hPa x 4096; Pa = counts / 40.96)
+  Purpose: absolute height of the bell. Near the ground 1 m of height is about 11.8 Pa, so a
+  60 cm lift is about 7 Pa (the sensor's noise is under 1 Pa with the filter on). First use:
+  the table test (bell on the floor, then on a 60 cm table, repeated).
 */
 
 #include <ArduinoBLE.h>
 #include <utility/ATT.h>
 #include "Arduino_BMI270_BMM150.h"
+#ifndef KB_HARNESS
+#include <Wire.h>
+#endif
 
-#define FW_VERSION "v4 (+/-8 g, launch gyro at float start)"
+#define FW_VERSION "v5 (+/-8 g, launch gyro at float start, barometer stream)"
 
 // ---- IMU at +/-8 g ----
 // The library fixes the accelerometer at +/-4 g. This subclass uses the library's own hook
@@ -106,6 +119,7 @@ const uint8_t  MAX_BATCH    = 10;     // max IMU samples per raw packet (10 = ~1
 #define REP_UUID "4b420002-7a6c-4f10-9d3e-2b1c5a6e8f01"
 #define RAW_UUID "4b420003-7a6c-4f10-9d3e-2b1c5a6e8f01"
 #define CMD_UUID "4b420004-7a6c-4f10-9d3e-2b1c5a6e8f01"
+#define BARO_UUID "4b420005-7a6c-4f10-9d3e-2b1c5a6e8f01"
 
 struct __attribute__((packed)) RepPacket {
   uint8_t  setNumber;
@@ -126,6 +140,8 @@ BLEService kbService(SVC_UUID);
 BLECharacteristic repChar(REP_UUID, BLERead | BLENotify, sizeof(RepPacket), true);
 BLECharacteristic rawChar(RAW_UUID, BLENotify, RAW_MAX_LEN, false);   // variable length
 BLEByteCharacteristic cmdChar(CMD_UUID, BLEWrite);
+const uint8_t  BARO_HDR = 5, BARO_SAMPLE = 4, BARO_MAX = 5;   // 5 samples = 100 ms at 50 Hz
+BLECharacteristic baroChar(BARO_UUID, BLENotify, BARO_HDR + BARO_SAMPLE * BARO_MAX, false);
 
 // ---- Rep state ----
 uint8_t  setNumber = 1;
@@ -158,6 +174,64 @@ RawSample rawBuf[MAX_BATCH];
 uint8_t  rawN = 0;
 
 float    gx = 0, gy = 0, gz = 0;
+
+// ---- Barometer (LPS22HB on Wire1, 0x5C) ----
+uint16_t currentMtu();
+bool     baroOk = false;
+struct BaroSample { uint32_t t; int32_t p; };
+BaroSample baroBuf[BARO_MAX];
+uint8_t  baroN = 0;
+uint32_t baroPolledAt = 0;
+#ifndef KB_HARNESS
+const uint8_t LPS_ADDR = 0x5C;
+uint8_t lpsRead(uint8_t reg) { Wire1.beginTransmission(LPS_ADDR); Wire1.write(reg); Wire1.endTransmission(false); Wire1.requestFrom(LPS_ADDR, (uint8_t)1); return Wire1.available() ? Wire1.read() : 0; }
+void lpsWrite(uint8_t reg, uint8_t v) { Wire1.beginTransmission(LPS_ADDR); Wire1.write(reg); Wire1.write(v); Wire1.endTransmission(); }
+void baroInit() {
+  if (lpsRead(0x0F) != 0xB1) return;   // WHO_AM_I
+  lpsWrite(0x10, 0x3A);                // CTRL_REG1: 50 Hz, low-pass filter on (ODR/9), block data update
+  baroOk = true;
+}
+// a new reading? (STATUS bit 0) -> 24-bit pressure in counts (hPa x 4096)
+bool baroRead(int32_t& p) {
+  if (!(lpsRead(0x27) & 0x01)) return false;
+  Wire1.beginTransmission(LPS_ADDR); Wire1.write(0x28); Wire1.endTransmission(false);   // PRESS_OUT_XL, address auto-increments
+  if (Wire1.requestFrom(LPS_ADDR, (uint8_t)3) != 3) return false;
+  uint32_t v = Wire1.read(); v |= (uint32_t)Wire1.read() << 8; v |= (uint32_t)Wire1.read() << 16;
+  if (v & 0x800000) v |= 0xFF000000;   // sign-extend
+  p = (int32_t)v; return true;
+}
+#else
+void baroInit() {}
+bool baroRead(int32_t&) { return false; }
+#endif
+uint8_t baroTarget() {
+  int n = ((int)currentMtu() - 3 - BARO_HDR) / BARO_SAMPLE;
+  return (uint8_t)(n < 1 ? 1 : n > BARO_MAX ? BARO_MAX : n);
+}
+void flushBaro() {
+  if (baroN == 0) return;
+  uint8_t pkt[BARO_HDR + BARO_SAMPLE * BARO_MAX];
+  uint32_t t0 = baroBuf[0].t;
+  memcpy(&pkt[0], &t0, 4); pkt[4] = baroN;
+  for (uint8_t i = 0; i < baroN; i++) {
+    uint8_t* q = &pkt[BARO_HDR + i * BARO_SAMPLE]; uint32_t dt = baroBuf[i].t - t0;
+    q[0] = (uint8_t)(dt > 255 ? 255 : dt);
+    int32_t v = baroBuf[i].p; q[1] = v & 0xFF; q[2] = (v >> 8) & 0xFF; q[3] = (v >> 16) & 0xFF;
+  }
+  baroChar.writeValue(pkt, BARO_HDR + baroN * BARO_SAMPLE);
+  baroN = 0;
+}
+void pollBaro() {
+  if (!baroOk) return;
+  uint32_t now = millis();
+  if (now - baroPolledAt < 5) return;   // the sensor makes a reading every 20 ms; check every 5 ms
+  baroPolledAt = now;
+  int32_t p;
+  if (!baroRead(p)) return;
+  if (!(rawOn && BLE.connected())) { baroN = 0; return; }
+  baroBuf[baroN].t = now; baroBuf[baroN].p = p; baroN++;
+  if (baroN >= baroTarget()) flushBaro();
+}
 
 // ---- Diagnostics (printed to Serial only when a USB host is attached) ----
 uint32_t statAt = 0, statSamples = 0, statPackets = 0;
@@ -218,6 +292,7 @@ void queueRaw(uint32_t now, float ax, float ay, float az) {
 void onDisconnected(BLEDevice central) {
   rawOn = false;
   rawN = 0;
+  baroN = 0;
   BLE.advertise();
 }
 
@@ -270,8 +345,8 @@ void handleCommand() {
   if (!cmdChar.written()) return;
   switch (cmdChar.value()) {
     case 0x01: resetCounts(); break;
-    case 0x02: rawOn = true;  rawN = 0; break;
-    case 0x03: rawOn = false; rawN = 0; break;
+    case 0x02: rawOn = true;  rawN = 0; baroN = 0; break;
+    case 0x03: rawOn = false; rawN = 0; baroN = 0; break;
   }
 }
 
@@ -358,6 +433,8 @@ void setup() {
 #ifndef KB_HARNESS
   Serial.println(kbImu.rangeOk ? "Accelerometer range +/-8 g" : "WARNING: +/-8 g not set, running at the library default +/-4 g");
 #endif
+  baroInit();   // after the IMU, which has started the internal I2C bus (Wire1)
+  Serial.println(baroOk ? "Barometer LPS22HB: 50 Hz stream ready" : "Barometer not found: no pressure stream");
   if (!BLE.begin()) {
     // Slow blink = BLE failed
     while (true) { digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN)); delay(500); }
@@ -370,6 +447,7 @@ void setup() {
   kbService.addCharacteristic(repChar);
   kbService.addCharacteristic(rawChar);
   kbService.addCharacteristic(cmdChar);
+  kbService.addCharacteristic(baroChar);
   BLE.addService(kbService);
   BLE.setEventHandler(BLEDisconnected, onDisconnected);
   BLE.advertise();
@@ -387,6 +465,7 @@ void loop() {
     KB_IMU.readAcceleration(ax, ay, az);
     processSample(ax, ay, az);
   }
+  pollBaro();
 
   // LED off shortly after a rep
   if (ledOffAt != 0 && millis() > ledOffAt) {
