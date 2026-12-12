@@ -1059,6 +1059,11 @@ const OHP = (() => {
 // put-down 33 cm, half-depth squats 19-41 cm, knee bends 25-49 cm, 12 kg shallow squats 32-45 cm; full squats 58-85 cm (up to 157 where
 // the trace drifts). James (12 Dec): half-depth squats are not squats. So 0.52 sits between the deepest knee bend and the shallowest full squat.
 const SQUAT_MIN_DEPTH = 0.52;
+// SQUAT_MAX_TURN (12 Dec): mean turn rate of the bell (deg/s) from the high point before the dip to the high point after it. Between two
+// presses the bell drops back into the rack and the height trace sees a 55-75 cm 'dip' below the press tops; it is a press, and the
+// bell turns 55-96 deg/s through it (39 press dips: 12 Dec 15:40 sets 3 and 4, 4 Dec press sets). Through a squat the bell stays racked:
+// 4-46 deg/s (147 squats from 26 sets). James: 'there is more movement in the bell with a press'.
+const SQUAT_MAX_TURN = 50;
 const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5, SQUAT_LAG = 0.5;
   function squatReps(s, tmax = Infinity) {
     const n = s.ax.length; if (n < 4 * FS) return [];
@@ -1067,9 +1072,11 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
     if (!bursts.length) return [];
     return findPeaks(neg, { prominence: SQUAT_PROM, distance: 40 }).idx
       .filter(k => t[k] <= tmax && t[k] > bursts[0] + 1.0 && !bursts.some(b => t[k] - b > -SQUAT_BEFORE && t[k] - b < SQUAT_AFTER))
-      .map(k => { let l = z[k], r = z[k]; for (let j = Math.max(0, k - 2 * FS); j < k; j++) l = Math.max(l, z[j]); for (let j = k; j < Math.min(n, k + 2 * FS); j++) r = Math.max(r, z[j]);
-        return { k, t: t[k], depth: Math.min(l, r) - z[k] }; })
-      .filter(r => r.depth >= SQUAT_MIN_DEPTH);   // a full squat (12 Dec): shallower dips are adjustments, half squats, knee bends
+      .map(k => { let li = k, ri = k; for (let j = Math.max(0, k - 2 * FS); j < k; j++) if (z[j] > z[li]) li = j; for (let j = k; j < Math.min(n, k + 2 * FS); j++) if (z[j] > z[ri]) ri = j;
+        let rot = 0; for (let j = li; j < ri; j++) rot += s.gm[j] * (t[j + 1] - t[j]);
+        return { k, t: t[k], depth: Math.min(z[li], z[ri]) - z[k], turn: ri > li ? rot / (t[ri] - t[li]) : 0 }; })
+      .filter(r => r.depth >= SQUAT_MIN_DEPTH       // a full squat (12 Dec): shallower dips are adjustments, half squats, knee bends
+        && r.turn < SQUAT_MAX_TURN);                 // and the bell steady: the rack between two presses reads as a deep dip, but turns more
   }
   const squatLiveReps = s => s.ax.length ? squatReps(s, s.t[s.ax.length - 1] - SQUAT_LAG) : [];
   const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps };
