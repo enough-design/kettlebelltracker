@@ -28,6 +28,9 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
       await page.click('#btnRaw'); await page.waitForTimeout(200);
       await page.evaluate(() => { const b = new Uint8Array([1, 0, 0, 0, 0, 0x00]); __C['4b420005'].fire(new DataView(b.buffer)); });
       const h = await page.textContent('#baroInfo');
+      await page.evaluate(() => { const b = new Uint8Array([9, 0, 0, 0, 0, 0x00, 2, 0x10, 0x68]); __C['4b420005'].fire(new DataView(b.buffer)); });
+      const h2 = await page.textContent('#baroInfo');
+      ck(/0x10 compass, 0x68 motion sensor\. Only the motion chips answer: this looks like the plain Nano 33 BLE Rev2/.test(h2), `v5-nosensor: bus list shown and the plain board named: "${h2.slice(-160)}"`);
       ck(/cannot find the pressure sensor \(it answered 0x00, expected 0xB1\)/.test(h) && await page.evaluate(() => baro.length === 0), `v5-nosensor: the Nano's 'sensor missing' packet is shown: "${h.slice(0, 90)}"`);
       ck(errs.length === 0, `v5-nosensor: no page errors ${errs.join(' | ')}`);
       await ctx.close(); continue;

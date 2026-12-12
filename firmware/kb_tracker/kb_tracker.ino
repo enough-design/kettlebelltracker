@@ -61,7 +61,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "v5.1 (+/-8 g, launch gyro at float start, barometer stream 50 Hz, retries sensor)"
+#define FW_VERSION "v5.2 (+/-8 g, launch gyro at float start, barometer stream 50 Hz, retries sensor, bus scan)"
 
 // ---- IMU at +/-8 g ----
 // The library fixes the accelerometer at +/-4 g. This subclass uses the library's own hook
@@ -226,10 +226,27 @@ void flushBaro() {
   baroN = 0;
 }
 // Sensor missing: tell the page (a packet with n = 0 and the WHO_AM_I answer), so it does not need the Serial Monitor
+// v5.2: also lists every chip that answers on the internal bus (Wire1), scanned once. Sense Rev2 should show
+// 0x10 BMM150, 0x39 APDS9960, 0x44 HS3003, 0x5C LPS22HB, 0x68 BMI270; the plain Nano 33 BLE Rev2 only 0x10 and 0x68.
+uint8_t busList[18], busN = 0; bool busScanned = false;
+void scanBus() {
+#ifndef KB_HARNESS
+  for (uint8_t a = 0x08; a < 0x78 && busN < sizeof(busList); a++) {
+    Wire1.beginTransmission(a);
+    if (Wire1.endTransmission() == 0) busList[busN++] = a;
+  }
+  Serial.print("Internal I2C bus (Wire1):");
+  for (uint8_t i = 0; i < busN; i++) { Serial.print(" 0x"); Serial.print(busList[i], HEX); }
+  Serial.println();
+#endif
+  busScanned = true;
+}
 void sendBaroMissing() {
-  uint8_t pkt[BARO_HDR + 1]; uint32_t t0 = millis();
-  memcpy(&pkt[0], &t0, 4); pkt[4] = 0; pkt[5] = baroWho;
-  baroChar.writeValue(pkt, BARO_HDR + 1);
+  if (!busScanned) scanBus();
+  uint8_t pkt[BARO_HDR + 2 + sizeof(busList)]; uint32_t t0 = millis();
+  memcpy(&pkt[0], &t0, 4); pkt[4] = 0; pkt[5] = baroWho; pkt[6] = busN;
+  memcpy(&pkt[7], busList, busN);
+  baroChar.writeValue(pkt, BARO_HDR + 2 + busN);
 }
 void pollBaro() {
   uint32_t now = millis();
