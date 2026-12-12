@@ -104,9 +104,33 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
   ck(r1.length === 2 && r1[0].hr_at_rep === '120' && r1[1].hr_at_rep === '140', 'hr_at_rep is the reading at the rep (120, 140): ' + r1.map(r => r.hr_at_rep));
   ck(r1.every(r => r.set_hr_avg === '130' && r.set_hr_peak === '160' && r.set_hr_end === '160' && r.rest_hr_drop60 === '30'), 'set columns repeated on each rep row of the set');
   let [hc] = await grab(1, () => page.click('#btnHrCsv')); const HC = parseCsv(hc.text);
-  ck(/^kb_hr_/.test(hc.name) && HC.H.join() === 't_epoch_ms,time,bpm,rr_ms,contact,phase,set,movement,bell_kg,session_name,description', 'HR CSV file and columns: ' + hc.name);
+  ck(/^kb_hr_/.test(hc.name) && HC.H.join() === 't_epoch_ms,time,bpm,rr_ms,contact,phase,set,movement,bell_kg,session_name,description,baseline', 'HR CSV file and columns: ' + hc.name);
   ck(HC.rows.length === S.n && +HC.rows[10].t_epoch_ms === S.T && HC.rows[10].bpm === '100', 'one row per reading, on the page clock');
   ck(HC.rows[10].rr_ms === String(Math.round(Math.round(600 * 1.024) * 1000 / 1024)) && HC.rows.some(r => r.contact === '0' && r.bpm === '220'), 'RR in ms and the no-contact reading kept with contact 0');
+  // ---- baseline (12 Dec): readings labelled 'baseline' with a number, strap check at the end
+  const dv = (bpm, rr) => { const a = [rr.length ? 0x16 : 0x06, bpm]; rr.forEach(x => { const v = Math.round(x * 1.024); a.push(v & 255, v >> 8); }); return a; };
+  ck(await page.evaluate(() => $('btnHrBase').disabled), 'Baseline HR is off without a connected strap');
+  await page.click('#btnHr'); await page.waitForTimeout(300);
+  const BL = await page.evaluate(async ({ good, poor }) => {
+    const send = (rows, t0) => rows.forEach((b, i) => { const v = new DataView(new Uint8Array(b).buffer); __hr.onHR(v, t0 + i * 1000); });
+    const out = {}; out.enabled = !$('btnHrBase').disabled;
+    __hr.hrBaseStart(); out.label = $('btnHrBase').textContent; const t0 = Date.now();
+    send(good, t0); __hr.hrBaseStop(); out.good = __hr.base; out.txt1 = $('hrBaseTxt').textContent;
+    __hr.hrBaseStart(); send(poor, t0 + 30000); __hr.hrBaseStop(); out.poor = __hr.base; out.txt2 = $('hrBaseTxt').textContent;
+    out.rows = __hr.hr.filter(h => h.phase === 'baseline').map(h => h.base);
+    __hr.hrBaseStart(); setPhase('work'); out.stopsOnSet = __hr.base && __hr.base.n === 3; out.workDisabled = $('btnHrBase').disabled; setPhase('rest');
+    out.q = __hr.hrQuality([]);
+    return out;
+  }, { good: Array.from({ length: 20 }, (_, i) => dv(58 + i % 5, [60000 / (58 + i % 5)])),            // 58-62 bpm, one clean beat a second
+       poor: Array.from({ length: 20 }, (_, i) => dv(100, i % 3 === 0 ? [] : i % 3 === 1 ? [600] : [2600])) });   // beats missing and impossible gaps
+  ck(BL.enabled && /Stop baseline \(2:00\)/.test(BL.label), 'Baseline HR: enabled with a strap outside a set; button turns into a 2 min countdown: ' + BL.label);
+  ck(BL.good && BL.good.q.verdict === 'good' && BL.good.q.avg === 60 && /Baseline 1: 60 bpm \(58-62\) over 19 s · strap good$/.test(BL.txt1), 'clean readings: strap good: ' + BL.txt1);
+  ck(BL.poor && BL.poor.q.verdict === 'poor' && /Baseline 2: 100 bpm .* strap poor \(\d+% of beats missing, \d+% beat gaps off/.test(BL.txt2), 'missed beats and odd gaps: strap poor: ' + BL.txt2);
+  ck(BL.rows.length === 40 && BL.rows.filter(n => n === 1).length === 20 && BL.rows.filter(n => n === 2).length === 20, 'baseline readings labelled with their baseline number');
+  ck(BL.stopsOnSet && BL.workDisabled && BL.q === null, 'starting a set ends a running baseline; button off during a set; under 10 readings gives no verdict');
+  await page.click('#btnHr'); await page.waitForTimeout(100);   // disconnect again
+  [hc] = await grab(1, () => page.click('#btnHrCsv')); const HB = parseCsv(hc.text).rows.filter(r => r.phase === 'baseline');
+  ck(HB.length >= 40 && HB.every(r => r.set === '' && /^[123]$/.test(r.baseline)), 'HR CSV: baseline rows have phase baseline, no set, and the baseline number');
   await page.evaluate(() => { const d = $('sets'); d.innerHTML = ''; });
   page.once('dialog', d => d.accept()); await page.evaluate(() => resetAll());
   ck(await page.evaluate(() => __hr.hr.length === 0 && JSON.parse(localStorage.getItem('kb_hr')).length === 0), 'Reset clears the HR readings');
@@ -121,7 +145,7 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
   await page.click('#uRestEnd'); await page.click('#uDone');
   await page.click('#uHrConn'); await page.waitForTimeout(100);
   await page.evaluate(() => { window.__beat = setInterval(() => __fakeDev.send([0x16, 100 + (phase === 'work' ? 40 : 0), 0x00, 0x03]), 300); });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(1500);   // the Home card repaints about once a second
   ck((await page.textContent('#uHrTxt')) === '100 BPM' && (await page.textContent('#uHrSub')) === 'Polar H10 FAKE' && (await page.textContent('#uHrConn')) === 'Disconnect', 'Home: strap connected and showing bpm');
   await page.click('#uStart'); await page.click('#uGo'); await page.waitForTimeout(4000);
   ck(await page.evaluate(() => $('uSetBpm') && $('uSetBpm').textContent === '140' && getComputedStyle($('uSetHud')).gridTemplateColumns.split(' ').length === 4), 'set HUD has a fourth cell with the live bpm');

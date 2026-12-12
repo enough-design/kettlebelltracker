@@ -332,6 +332,7 @@
 <div class="row">
   <button class="primary" id="btnConnect">Connect</button>
   <button id="btnHr">Connect HR</button>
+  <button id="btnHrBase" disabled title="Stand still for 2 minutes with the strap on: a resting reference and a check that the strap reads cleanly">Baseline HR</button>
   <button id="btnRaw" disabled>Raw stream: off</button>
   <button id="btnReset" disabled>Reset</button>
   <button id="btnCsv">Export reps CSV</button>
@@ -414,7 +415,7 @@
   <div class="card"><div class="lbl">Last swing</div><div class="val"><span id="last">–</span><span class="unit"> s</span></div></div>
   <div class="card"><div class="lbl">Avg per swing</div><div class="val"><span id="avg">–</span><span class="unit"> s</span></div></div>
   <div class="card"><div class="lbl">Peak (last)</div><div class="val"><span id="peak">–</span><span class="unit"> g</span></div></div>
-  <div class="card"><div class="lbl">Heart rate</div><div class="val"><span id="hrBpm" style="color:#ff6b81">–</span><span class="unit"> bpm</span></div><div class="unit" id="hrSetTxt"></div></div>
+  <div class="card"><div class="lbl">Heart rate</div><div class="val"><span id="hrBpm" style="color:#ff6b81">–</span><span class="unit"> bpm</span></div><div class="unit" id="hrSetTxt"></div><div class="unit" id="hrBaseTxt"></div></div>
 </div>
 <div class="note" id="pnote"></div>
 
@@ -651,7 +652,7 @@ async function resetAll() {
   if (!confirm('Reset device counts and clear this whole session?')) return;
   try { if (connected()) await cmdC.writeValue(Uint8Array.of(1)); } catch (e) {}
   reps = []; raw = []; phases = []; setMeta = {}; curSet = 0; phase = 'idle'; outside = 0; phaseStart = Date.now();
-  hr = []; hrSave(true);
+  hr = []; hrBase = null; hrBaseN = 0; hrBaseRes = null; hrSave(true);
   resetRawStats();
   save(); updateButtons(); render();
 }
@@ -666,9 +667,17 @@ async function resetAll() {
 const HR_GAP = 3000;          // a reading older than this is not used as "the HR at" a moment
 const HR_KEEP = 6 * 3600;     // readings kept, about 6 h at 1 Hz
 const HR_DROP_MS = 60000;     // HR recovery is measured over the first 60 s after a set ends
-let hr = [];                  // {t, bpm, rr: [ms], contact: 1 | 0 | null, phase, set}
+let hr = [];                  // {t, bpm, rr: [ms], contact: 1 | 0 | null, phase, set, base}
+// Baseline (12 Dec): "Baseline HR" records up to 2 min standing still, outside a set. Its readings get phase 'baseline' and a
+// baseline number (HR CSV columns phase, baseline), so a resting reference sits in every session's file. At the end the page
+// checks the strap on those readings (hrQuality): how many beats arrived against the number the bpm implies, and how many
+// beat-to-beat intervals disagree with the bpm by more than 30% or are impossible. 12 Dec strap at rest: 77-81% of beats,
+// 33-41% intervals off; a clean chest strap should be close to 100% and 0%.
+const HR_BASE_MS = 120000;
+let hrBase = null, hrBaseN = 0, hrBaseRes = null;   // the running baseline {n, t0}; the last result
 let hrDev = null, hrChr = null, hrWanted = false, hrState = 'off', hrRetry = null, hrSaveT = 0, hrMsg = '';
 try { const h = JSON.parse(localStorage.getItem('kb_hr') || 'null'); if (Array.isArray(h)) hr = h; } catch (e) {}
+hrBaseN = hr.reduce((m, h) => Math.max(m, h.base || 0), 0);   // carry on numbering baselines after a reload
 function hrSave(force) { const now = Date.now(); if (!force && now - hrSaveT < 10000) return; hrSaveT = now; try { localStorage.setItem('kb_hr', JSON.stringify(hr)); } catch (e) {} }
 window.addEventListener('pagehide', () => hrSave(true));
 
@@ -688,7 +697,7 @@ function parseHR(dv) {
 const hrValid = h => h.bpm > 0 && h.contact !== 0;
 function onHR(dv, t = Date.now()) {
   const p = parseHR(dv); if (!p) return;
-  hr.push({ t, bpm: p.bpm, rr: p.rr, contact: p.contact, phase, set: curSet });
+  hr.push(hrBase ? { t, bpm: p.bpm, rr: p.rr, contact: p.contact, phase: 'baseline', set: 0, base: hrBase.n } : { t, bpm: p.bpm, rr: p.rr, contact: p.contact, phase, set: curSet });
   if (hr.length > HR_KEEP) hr.splice(0, hr.length - HR_KEEP);
   hrSave(); paintHR();
 }
@@ -732,6 +741,38 @@ function hrDisconnect() {
 }
 function hrToggle() { if (hrWanted) hrDisconnect(); else hrConnect(); }
 $('btnHr').onclick = hrToggle;
+// Strap quality over a run of readings (baseline, or any window). null if under 10 valid readings.
+function hrQuality(a) {
+  a = a.filter(hrValid); if (a.length < 10) return null;
+  let exp = 0, got = 0, bad = 0, nrr = 0, flat = 0, run = 0;
+  for (let i = 1; i < a.length; i++) {
+    const dt = (a[i].t - a[i - 1].t) / 1000; if (dt > 3) continue;
+    exp += dt * a[i].bpm / 60; got += (a[i].rr || []).length;
+    for (const r of a[i].rr || []) { nrr++; const want = 60000 / a[i].bpm; if (r < 300 || r > 2000 || Math.abs(r - want) > 0.3 * want) bad++; }
+    run = a[i].bpm === a[i - 1].bpm ? run + dt : 0; flat = Math.max(flat, run);
+  }
+  const b = a.map(h => h.bpm).sort((x, y) => x - y);
+  const beats = exp ? got / exp : 0, off = nrr ? bad / nrr : 1;
+  const verdict = beats >= 0.9 && off <= 0.05 && flat <= 15 ? 'good' : beats >= 0.8 && off <= 0.15 ? 'fair' : 'poor';
+  return { avg: Math.round(mean(b)), lo: b[Math.floor(b.length * 0.05)], hi: b[Math.ceil(b.length * 0.95) - 1], beats, off, flat: Math.round(flat), n: a.length, verdict };
+}
+function hrBaseStart() { if (hrBase || phase === 'work' || hrState !== 'on') return; hrBase = { n: ++hrBaseN, t0: Date.now() }; hrBaseRes = null; paintHR(); }
+function hrBaseStop() {
+  if (!hrBase) return; const b = hrBase; hrBase = null;
+  const a = hr.filter(h => h.base === b.n);
+  hrBaseRes = { n: b.n, secs: Math.round((a.length > 1 ? a[a.length - 1].t - a[0].t : Date.now() - b.t0) / 1000), q: hrQuality(a) };
+  hrSave(true); paintHR();
+}
+$('btnHrBase').onclick = () => hrBase ? hrBaseStop() : hrBaseStart();
+setInterval(() => { if (hrBase) { if (Date.now() - hrBase.t0 >= HR_BASE_MS) hrBaseStop(); else paintHR(); } }, 1000);
+function hrBaseText() {
+  if (hrBase) { const left = Math.max(0, Math.ceil((HR_BASE_MS - (Date.now() - hrBase.t0)) / 1000)); return `Baseline ${hrBase.n}: stand still, ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`; }
+  if (!hrBaseRes) return '';
+  const r = hrBaseRes, q = r.q;
+  if (!q) return `Baseline ${r.n}: too few readings (${r.secs} s)`;
+  const why = q.verdict === 'good' ? '' : ` (${Math.round((1 - Math.min(1, q.beats)) * 100)}% of beats missing, ${Math.round(q.off * 100)}% beat gaps off${q.flat > 15 ? ', stuck for ' + q.flat + ' s' : ''}: wet the electrodes, strap snug under the chest)`;
+  return `Baseline ${r.n}: ${q.avg} bpm (${q.lo}-${q.hi}) over ${r.secs} s · strap ${q.verdict}${why}`;
+}
 if (!navigator.bluetooth) $('btnHr').disabled = true;
 
 // ---------- HR lookups (all on the page clock) ----------
@@ -769,6 +810,11 @@ function paintHR() {
   const b = hrNow(); $('hrBpm').textContent = b == null ? '–' : b;
   const s = curSet ? hrSet(curSet) : null;
   $('hrSetTxt').textContent = s ? `set ${curSet}: avg ${s.avg} · peak ${s.peak}` + (s.drop60 != null ? ` · −${s.drop60} in 60 s` : '') : '';
+  $('hrBaseTxt').textContent = hrBaseText();
+  const bb = $('btnHrBase'), left = hrBase ? Math.max(0, Math.ceil((HR_BASE_MS - (Date.now() - hrBase.t0)) / 1000)) : 0;
+  bb.disabled = !hrBase && (hrState !== 'on' || phase === 'work');
+  bb.textContent = hrBase ? `Stop baseline (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` : 'Baseline HR';
+  bb.classList.toggle('on', !!hrBase);
 }
 
 /* OHP-DETECTOR START (overhead press counter; mirrors tools/analysis/ohp_vertical.py reps_v2) */
@@ -1221,10 +1267,11 @@ function setPhase(p) {
   if (open && open.t1 == null) open.t1 = now;
   if (phase === 'work' && p !== 'work') { finalizePress(curSet); finalizeAuto(curSet); finalizeSquat(curSet); }   // exact counts once the set ends
   if (phase === 'work' && p !== 'work' && moveOf(curSet) === 'clean' && cleanFast.set === curSet) setMeta[curSet].cleanLive = { n: cleanFast.n, times: cleanFast.times.slice(), hands: (cleanFast.hands || []).slice() };   // fallback for the user view if the set has no raw data
+  if (p === 'work' && hrBase) hrBaseStop();   // starting a set ends a running baseline
   if (p === 'work') { curSet++; cleanFast.set = 0; setMeta[curSet] = { movement: $('move').value, kg: kgValue() || null, trueReps: null }; if (moveOf(curSet) === 'swing') { SWINGVIZ.reset(true); TONE.ensure(); } if (moveOf(curSet) === 'clean') { CLEANVIZ.reset(); vizCleanSeen = { set: curSet, n: 0, t: -1e9, caught: false }; TONE.ensure(); } }
   phase = p; phaseStart = now;
   if (p !== 'idle') phases.push({ phase: p, set: curSet, t0: now, t1: null });
-  save(); updateButtons(); render();
+  save(); updateButtons(); render(); paintHR();
 }
 
 $('btnStart').onclick = () => { setPhase('work'); enableRaw(); };
@@ -1655,9 +1702,9 @@ $('btnRawCsv').onclick = () => {
 // rr_ms: the beat-to-beat intervals that arrived with that reading, space-separated (none, one or several). contact: 1 skin contact,
 // 0 no contact (bpm not trusted), empty if the strap does not report it.
 function hrCsvText() {
-  const rows = hr.map(h => ({ t_epoch_ms: h.t, time: new Date(h.t).toISOString(), bpm: h.bpm, rr_ms: (h.rr || []).join(' '), contact: h.contact ?? '', phase: h.phase, set: h.set || '',
+  const rows = hr.map(h => ({ t_epoch_ms: h.t, time: new Date(h.t).toISOString(), bpm: h.bpm, rr_ms: (h.rr || []).join(' '), contact: h.contact ?? '', phase: h.phase, set: h.set || '', baseline: h.base || '',
     movement: h.set && setMeta[h.set] ? moveOf(h.set) : '', bell_kg: h.set && setMeta[h.set] && setMeta[h.set].kg != null ? setMeta[h.set].kg : '', ...capCols() }));
-  return csv(rows, ['t_epoch_ms', 'time', 'bpm', 'rr_ms', 'contact', 'phase', 'set', 'movement', 'bell_kg', 'session_name', 'description']);
+  return csv(rows, ['t_epoch_ms', 'time', 'bpm', 'rr_ms', 'contact', 'phase', 'set', 'movement', 'bell_kg', 'session_name', 'description', 'baseline']);
 }
 $('btnHrCsv').onclick = () => {
   if (!hr.length) { setStatus('No heart-rate data yet - press Connect HR (optional)'); return; }
@@ -2232,7 +2279,7 @@ const UV = (() => {
   return { paint, tick, afterTick, go, get view() { return view; }, get scr() { return scr; }, counts, get W() { return W; } };
 })();
 window.__uv = UV;
-window.__hr = { parseHR, onHR, hrAt, hrSet, hrCsvText, get hr() { return hr; }, get state() { return hrState; } };   // for the tests
+window.__hr = { parseHR, onHR, hrAt, hrSet, hrCsvText, hrQuality, hrBaseStart, hrBaseStop, get base() { return hrBaseRes; }, get hr() { return hr; }, get state() { return hrState; } };   // for the tests
 paintHR();
 render();
 </script>
