@@ -2,9 +2,11 @@
 // plus the reps CSV and the sets table. Run from the repo root: node tools/tests/squattest.js
 const { chromium } = require('playwright'); const fs = require('fs');
 const A = 'kb_raw_12kg-test_2026-12-04-14-59-17.csv', B = 'kb_raw_20kg-test_2026-12-04-12-05-44.csv', C = 'kb_raw_20kg-test_2026-12-04-15-06-32.csv';
+const D = 'kb_raw_racked-squat-randl_2026-12-12-13-20-13.csv';   // 12 Dec 20 kg, blind: sets 1, 2, 4, 6 exact. Not here (known misses, F1a): set 3 front face (2 for 0), set 5 a dip before the put-down (11 for 10), set 7 rack adjustments only (4 for 0)
 // file, set, squats (truth from James's set notes), what
 const CASES = [[A, 4, 5, '12 kg normal'], [A, 5, 5, '12 kg normal'], [A, 6, 5, '12 kg slow'], [A, 7, 5, '12 kg slow'], [A, 8, 5, '12 kg fast'], [A, 9, 5, '12 kg shallow'], [A, 10, 5, '12 kg shallow'],
-  [B, 5, 6, '20 kg knee bend'], [B, 6, 5, '20 kg knee bend'], [B, 7, 5, '20 kg squat'], [B, 8, 5, '20 kg squat'], [C, 1, 5, '20 kg squat'], [C, 2, 5, '20 kg squat']];
+  [B, 5, 6, '20 kg knee bend'], [B, 6, 5, '20 kg knee bend'], [B, 7, 5, '20 kg squat'], [B, 8, 5, '20 kg squat'], [C, 1, 5, '20 kg squat'], [C, 2, 5, '20 kg squat'],
+  [D, 1, 10, '20 kg R'], [D, 2, 10, '20 kg L'], [D, 4, 12, '20 kg R'], [D, 6, 10, '20 kg L']];
 const OFFS = (process.env.OFFS || '0,4,8').split(',').map(Number);
 function parse(f) { const [h, ...L] = fs.readFileSync('data/raw/' + f, 'utf8').trim().split('\n'); const H = h.split(','); const ix = n => H.indexOf(n);
   return L.map(l => l.split(',')).map(c => ({ t: +c[ix('t_epoch_ms')], ms: +c[ix('ms')], phase: c[ix('phase')], set: +c[ix('set')], ax: +c[ix('ax')], ay: +c[ix('ay')], az: +c[ix('az')], gx: +c[ix('gx')], gy: +c[ix('gy')], gz: +c[ix('gz')] })); }
