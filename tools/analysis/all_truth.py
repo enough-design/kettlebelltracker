@@ -60,6 +60,7 @@ T = {  # file: {set: (swings, presses, cleans)}
  'kb_raw_2hs-and-single-hs_2026-12-12-11-59-31.csv': {1: (30, 0, 0), 2: (20, 0, 0), 3: (15, 0, 0), 4: (20, 0, 0)},   # 12 Dec, 20 kg, 2HS, RHS, LHS, 10 RHS into 10 LHS
  'kb_raw_2hs-and-single-hs_2026-12-12-12-22-25.csv': {1: (20, 0, 0), 2: (10, 0, 0), 3: (10, 0, 0), 4: (15, 0, 0), 5: (15, 0, 0)},   # 12 Dec, 20 kg, FRONT face: 2HS, RHS, LHS, RHS, LHS
  'kb_raw_2hs-and-single-hs_2026-12-12-12-53-03.csv': {1: (20, 0, 0), 2: (15, 0, 0), 3: (15, 0, 0), 4: (50, 0, 0)},   # 12 Dec, 20 kg, back face: 2HS, RHS, LHS, 50 2HS; first live test of the swing hand (all right)
+ 'kb_raw_clean-and-press_2026-12-12-13-05-57.csv': {1: (0, 10, 10), 2: (0, 10, 10), 3: (0, 10, 10), 4: (0, 10, 10)},   # 12 Dec, 12 kg Auto: clean, press, clean, press... R, L, R, L (blind: exact live and final, hands right)
  # 4 Dec 11:48 20 kg cleans, right hand, Cleans mode (blind): 10, 10, 5 (hard put-down at the end), 5.
  'kb_raw_20kg-test_2026-12-04-11-48-23.csv': {1: (0, 0, 10), 2: (0, 0, 10), 3: (0, 0, 5), 4: (0, 0, 5)},
  # 4 Dec 12:05 20 kg right, Press mode: set 1 mostly strict, 2-4 push press (5 each, one clean each). Sets 5-6 knee bends (6, 5), 7-8 racked squats
