@@ -206,6 +206,11 @@
     <div style="flex:1;min-width:0"><div class="lab">Tracker</div><div style="font-size:15px;font-weight:700" id="uConnTxt">Not connected</div><div style="font-size:11px;color:var(--umut)" id="uConnSub">Back face of the bell, USB at the top</div></div>
     <button type="button" id="uConn">Connect</button>
   </div>
+  <div class="ucard" id="uHrCard" style="padding:14px;display:flex;align-items:center;gap:12px">
+    <span class="dot" id="uHrDot" style="background:#b9b6ae;width:16px;height:16px"></span>
+    <div style="flex:1;min-width:0"><div class="lab">Heart rate · optional</div><div style="font-size:15px;font-weight:700" id="uHrTxt">Not connected</div><div style="font-size:11px;color:var(--umut)" id="uHrSub">Chest strap, e.g. Polar H10</div></div>
+    <button type="button" id="uHrConn">Connect</button>
+  </div>
   <div class="ucard" id="uStartCard" style="padding:16px;display:flex;align-items:center;gap:16px">
     <button class="go" type="button" id="uStart">START</button>
     <div><div style="font-size:18px;font-weight:700">Free workout</div><div style="font-size:11px;color:var(--umut)" id="uStartSub">Add sets as you go. Summary at the end.</div></div>
@@ -282,6 +287,7 @@
 <section class="scr" id="uRestS">
   <div class="top"><b id="uRestTop">WORKOUT · 1 SET</b><b id="uRestClock" style="font-size:13px">00:00</b></div>
   <div class="restpanel"><span style="font-size:12px;font-weight:700;letter-spacing:.12em">REST</span><b id="uRestTime">0:00</b></div>
+  <div class="hud" id="uRestHr" style="display:none;grid-template-columns:repeat(3,minmax(0,1fr))"></div>
   <div class="ucard" style="overflow:hidden">
     <div style="display:flex;justify-content:space-between;padding:10px 12px;border-bottom:2px solid var(--ink)"><span style="font-size:10px;letter-spacing:.1em;font-weight:700" id="uDoneTitle">SET 01 DONE</span><span class="lab" id="uDoneSub"></span></div>
     <div class="hud" id="uDoneHud" style="border:0;border-radius:0;grid-template-columns:repeat(4,minmax(0,1fr))"></div>
@@ -325,14 +331,17 @@
 
 <div class="row">
   <button class="primary" id="btnConnect">Connect</button>
+  <button id="btnHr">Connect HR</button>
   <button id="btnRaw" disabled>Raw stream: off</button>
   <button id="btnReset" disabled>Reset</button>
   <button id="btnCsv">Export reps CSV</button>
   <button id="btnRawCsv">Export raw CSV</button>
+  <button id="btnHrCsv">Export HR CSV</button>
   <button id="btnSim">Simulate</button>
   <button id="btnUserView">User view</button>
 </div>
 <div class="status" id="status">Not connected</div>
+<div class="status" id="hrStatus">Heart rate: not connected (optional)</div>
 <div class="rawinfo" id="rawInfo">Raw stream off</div>
 
 <div class="weight">
@@ -405,6 +414,7 @@
   <div class="card"><div class="lbl">Last swing</div><div class="val"><span id="last">–</span><span class="unit"> s</span></div></div>
   <div class="card"><div class="lbl">Avg per swing</div><div class="val"><span id="avg">–</span><span class="unit"> s</span></div></div>
   <div class="card"><div class="lbl">Peak (last)</div><div class="val"><span id="peak">–</span><span class="unit"> g</span></div></div>
+  <div class="card"><div class="lbl">Heart rate</div><div class="val"><span id="hrBpm" style="color:#ff6b81">–</span><span class="unit"> bpm</span></div><div class="unit" id="hrSetTxt"></div></div>
 </div>
 <div class="note" id="pnote"></div>
 
@@ -417,7 +427,7 @@
   <div class="lbl" style="margin-bottom:6px">Sets</div>
   <div class="tablewrap">
   <table>
-    <thead><tr><th>Set</th><th>Move</th><th>Reps</th><th>Swing s</th><th>Peak g</th><th>Power W</th><th>Work kJ</th><th>Work/Rest</th><th>Your count</th><th>Set notes</th></tr></thead>
+    <thead><tr><th>Set</th><th>Move</th><th>Reps</th><th>Swing s</th><th>Peak g</th><th>Power W</th><th>Work kJ</th><th>Work/Rest</th><th>HR avg/pk</th><th>Your count</th><th>Set notes</th></tr></thead>
     <tbody id="sets"></tbody>
   </table>
   </div>
@@ -641,8 +651,124 @@ async function resetAll() {
   if (!confirm('Reset device counts and clear this whole session?')) return;
   try { if (connected()) await cmdC.writeValue(Uint8Array.of(1)); } catch (e) {}
   reps = []; raw = []; phases = []; setMeta = {}; curSet = 0; phase = 'idle'; outside = 0; phaseStart = Date.now();
+  hr = []; hrSave(true);
   resetRawStats();
   save(); updateButtons(); render();
+}
+
+// ---------- Heart rate strap (optional, 12 Dec) ----------
+// Any strap with the standard Bluetooth Heart Rate service (target: Polar H10). It is a second Web Bluetooth connection, separate from
+// the Nano, made only when "Connect HR" is pressed: without it the page works exactly as before and the HR columns stay empty.
+// Every reading is stamped with Date.now() when it arrives: the same clock as reps, raw samples and set / rest times, so they line up
+// (Bluetooth delay is tens of ms; readings come about once a second). Each reading carries the bpm and the beat-to-beat (RR)
+// intervals since the last one (none, one or several). A dropped strap is reconnected automatically every 3 s until Disconnect.
+// Readings are kept in this browser (kb_hr, last ~6 h) so a reload does not lose a workout's HR; Reset clears them.
+const HR_GAP = 3000;          // a reading older than this is not used as "the HR at" a moment
+const HR_KEEP = 6 * 3600;     // readings kept, about 6 h at 1 Hz
+const HR_DROP_MS = 60000;     // HR recovery is measured over the first 60 s after a set ends
+let hr = [];                  // {t, bpm, rr: [ms], contact: 1 | 0 | null, phase, set}
+let hrDev = null, hrChr = null, hrWanted = false, hrState = 'off', hrRetry = null, hrSaveT = 0, hrMsg = '';
+try { const h = JSON.parse(localStorage.getItem('kb_hr') || 'null'); if (Array.isArray(h)) hr = h; } catch (e) {}
+function hrSave(force) { const now = Date.now(); if (!force && now - hrSaveT < 10000) return; hrSaveT = now; try { localStorage.setItem('kb_hr', JSON.stringify(hr)); } catch (e) {} }
+window.addEventListener('pagehide', () => hrSave(true));
+
+// Heart Rate Measurement (0x2A37): flags, bpm (u8 or u16), [energy expended u16], [RR u16 x n in 1/1024 s]
+function parseHR(dv) {
+  if (!dv || dv.byteLength < 2) return null;
+  const fl = dv.getUint8(0), wide = fl & 0x01;
+  if (wide && dv.byteLength < 3) return null;
+  const bpm = wide ? dv.getUint16(1, true) : dv.getUint8(1);
+  let i = wide ? 3 : 2;
+  const contact = (fl & 0x04) ? ((fl & 0x02) ? 1 : 0) : null;   // null: the strap does not report skin contact
+  if (fl & 0x08) i += 2;                                          // energy expended, not used
+  const rr = [];
+  if (fl & 0x10) for (; i + 1 < dv.byteLength; i += 2) rr.push(Math.round(dv.getUint16(i, true) * 1000 / 1024));
+  return { bpm, rr, contact };
+}
+const hrValid = h => h.bpm > 0 && h.contact !== 0;
+function onHR(dv, t = Date.now()) {
+  const p = parseHR(dv); if (!p) return;
+  hr.push({ t, bpm: p.bpm, rr: p.rr, contact: p.contact, phase, set: curSet });
+  if (hr.length > HR_KEEP) hr.splice(0, hr.length - HR_KEEP);
+  hrSave(); paintHR();
+}
+function hrEvt(e) { onHR(e.target.value); }   // one named handler, so a reconnect cannot add a second listener
+
+async function hrConnect() {
+  let dev;
+  try { dev = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] }); }
+  catch (e) { hrMsg = e.name === 'NotFoundError' ? '' : 'HR connect failed: ' + e.message; paintHR(); return; }
+  if (hrDev && hrDev !== dev) { hrDev.removeEventListener('gattserverdisconnected', hrLost); try { hrDev.gatt.disconnect(); } catch (e) {} }
+  hrDev = dev; hrDev.addEventListener('gattserverdisconnected', hrLost);
+  hrWanted = true; hrMsg = '';
+  try { await hrOpen(); } catch (e) { hrState = 'lost'; hrMsg = e.message; paintHR(); hrRetryLater(); }
+}
+async function hrOpen() {
+  hrState = 'connecting'; paintHR();
+  const server = await hrDev.gatt.connect();
+  const svc = await server.getPrimaryService('heart_rate');
+  hrChr = await svc.getCharacteristic('heart_rate_measurement');
+  hrChr.addEventListener('characteristicvaluechanged', hrEvt);
+  await hrChr.startNotifications();
+  hrState = 'on'; hrMsg = ''; hrConnT = Date.now(); paintHR();
+}
+let hrConnT = 0;
+function hrLost() {
+  hrChr = null;
+  hrState = hrWanted ? 'lost' : 'off'; paintHR();
+  if (hrWanted) hrRetryLater();
+}
+function hrRetryLater() {
+  clearTimeout(hrRetry);
+  hrRetry = setTimeout(async () => {
+    if (!hrWanted || !hrDev || hrState === 'on') return;
+    try { await hrOpen(); } catch (e) { if (hrWanted) { hrState = 'lost'; paintHR(); hrRetryLater(); } }
+  }, 3000);
+}
+function hrDisconnect() {
+  hrWanted = false; clearTimeout(hrRetry); hrSave(true);
+  if (hrDev && hrDev.gatt.connected) hrDev.gatt.disconnect();
+  hrState = 'off'; hrChr = null; paintHR();
+}
+function hrToggle() { if (hrWanted) hrDisconnect(); else hrConnect(); }
+$('btnHr').onclick = hrToggle;
+if (!navigator.bluetooth) $('btnHr').disabled = true;
+
+// ---------- HR lookups (all on the page clock) ----------
+function hrIdx(t) { let lo = 0, hi = hr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (hr[m].t <= t) lo = m + 1; else hi = m; } return lo - 1; }   // last reading at or before t
+function hrAt(t) {   // the latest valid reading at or before t, if it is no older than HR_GAP
+  for (let i = hrIdx(t); i >= 0 && t - hr[i].t <= HR_GAP; i--) if (hrValid(hr[i])) return hr[i];
+  return null;
+}
+function hrIn(t0, t1) { const a = []; for (let i = Math.max(0, hrIdx(t0 - 1) + 1); i < hr.length && hr[i].t <= t1; i++) if (hrValid(hr[i])) a.push(hr[i].bpm); return a; }
+const hrNow = () => { const h = hrAt(Date.now()); return h ? h.bpm : null; };
+// One set: average and peak bpm while it ran, bpm when it ended, and how far HR fell in the 60 s after it ended
+// (blank if the next set started within 60 s, the 60 s are not up yet, or there is no reading at either end).
+function hrSet(s) {
+  const w = phases.find(p => p.phase === 'work' && p.set === s); if (!w) return null;
+  const now = Date.now(), t1 = w.t1 ?? now, a = hrIn(w.t0, t1);
+  if (!a.length) return null;
+  const end = hrAt(t1), nx = phases.find(p => p.phase === 'work' && p.set > s), tLim = Math.min(nx ? nx.t0 : Infinity, now);
+  const tR = t1 + HR_DROP_MS, h60 = w.t1 != null && tR <= tLim ? hrAt(tR) : null;
+  return { avg: Math.round(mean(a)), peak: Math.max(...a), end: end ? end.bpm : null, drop60: end && h60 ? end.bpm - h60.bpm : null, n: a.length, t1: w.t1 };
+}
+function hrText() {
+  if (hrState === 'off') return hrMsg || 'Not connected';
+  if (hrState === 'connecting') return 'Connecting…';
+  if (hrState === 'lost') return 'Signal lost, reconnecting…';
+  const last = hr[hr.length - 1], fresh = last && Date.now() - last.t <= HR_GAP && last.t >= hrConnT - 1;
+  if (!fresh) return 'Connected, waiting for a reading (wear the strap, wet the electrodes)';
+  if (last.contact === 0 || !(last.bpm > 0)) return 'No skin contact: wet the electrodes';
+  return last.bpm + ' bpm';
+}
+function paintHR() {
+  const name = hrDev && hrDev.name ? hrDev.name + ' · ' : '';
+  $('hrStatus').textContent = 'Heart rate: ' + (hrState === 'off' ? hrText() + (hrMsg ? '' : ' (optional)') : name + hrText());
+  $('btnHr').textContent = hrWanted ? 'Disconnect HR' : 'Connect HR';
+  $('btnHr').classList.toggle('on', hrState === 'on');
+  const b = hrNow(); $('hrBpm').textContent = b == null ? '–' : b;
+  const s = curSet ? hrSet(curSet) : null;
+  $('hrSetTxt').textContent = s ? `set ${curSet}: avg ${s.avg} · peak ${s.peak}` + (s.drop60 != null ? ` · −${s.drop60} in 60 s` : '') : '';
 }
 
 /* OHP-DETECTOR START (overhead press counter; mirrors tools/analysis/ohp_vertical.py reps_v2) */
@@ -1506,13 +1632,36 @@ $('btnCsv').onclick = () => {
       your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() }));
   });
   rows.forEach(r => { const m = setMeta[r.set] || {}; r.hand = m.hand === 'L' || m.hand === 'R' || m.hand === 'Both' ? m.hand : (r.hand_detected || ''); r.workout_id = m.workout || ''; r.style = m.style || ''; r.look_pref = m.lookPref || ''; r.look_comment = m.lookComment || ''; });   // set by the user view
+  // heart rate (empty without a strap): bpm at the rep, then the set's figures repeated on each of its rows (see hrSet)
+  const hrc = {};
+  rows.forEach(r => {
+    const h = hrAt(Date.parse(r.time)); r.hr_at_rep = h ? h.bpm : '';
+    if (!(r.set > 0)) return;
+    if (!(r.set in hrc)) hrc[r.set] = hrSet(r.set);
+    const x = hrc[r.set]; if (!x) return;
+    r.set_hr_avg = x.avg; r.set_hr_peak = x.peak; r.set_hr_end = x.end ?? ''; r.rest_hr_drop60 = x.drop60 ?? '';
+  });
   download(fname('reps'), csv(rows, ['time', 'phase', 'set', 'rep_in_set', 'counted', 'full_swing', 'device_set', 'device_total', 'peak_g', 'interval_ms',
-    'gyro_peak_dps', 'sweep_deg', 'gyro_launch_dps', 'bell_kg', 'radius_measured_m', 'radius_used_m', 'speed_ms', 'energy_j', 'power_w', 'power_time_s', 'hand_detected', 'in_balance', 'movement', 'set_mode', 'press_height_cm', 'squat_depth_cm', 'float_depth_g', 'short_rep', 'your_count', 'hand', 'workout_id', 'style', 'look_pref', 'look_comment', 'set_description', 'session_name', 'description']));
+    'gyro_peak_dps', 'sweep_deg', 'gyro_launch_dps', 'bell_kg', 'radius_measured_m', 'radius_used_m', 'speed_ms', 'energy_j', 'power_w', 'power_time_s', 'hand_detected', 'in_balance', 'movement', 'set_mode', 'press_height_cm', 'squat_depth_cm', 'float_depth_g', 'short_rep', 'your_count', 'hand', 'workout_id', 'style', 'look_pref', 'look_comment', 'set_description', 'session_name', 'description',
+    'hr_at_rep', 'set_hr_avg', 'set_hr_peak', 'set_hr_end', 'rest_hr_drop60']));
 };
 $('btnRawCsv').onclick = () => {
   if (!raw.length) { setStatus('No raw data yet - press Start set while connected'); return; }
   const rows = raw.map(r => ({ ...r, t_epoch_ms: r.t, your_count: (setMeta[r.set] && setMeta[r.set].trueReps != null) ? setMeta[r.set].trueReps : '', set_description: setDesc(r.set), ...capCols() }));
   download(fname('raw'), csv(rows, ['t_epoch_ms', 'ms', 'phase', 'set', 'ax', 'ay', 'az', 'gx', 'gy', 'gz', 'movement', 'bell_kg', 'your_count', 'set_description', 'session_name', 'description']));
+};
+
+// One row per strap reading (about 1 a second). t_epoch_ms is the same clock as the raw CSV's t_epoch_ms, so the files line up.
+// rr_ms: the beat-to-beat intervals that arrived with that reading, space-separated (none, one or several). contact: 1 skin contact,
+// 0 no contact (bpm not trusted), empty if the strap does not report it.
+function hrCsvText() {
+  const rows = hr.map(h => ({ t_epoch_ms: h.t, time: new Date(h.t).toISOString(), bpm: h.bpm, rr_ms: (h.rr || []).join(' '), contact: h.contact ?? '', phase: h.phase, set: h.set || '',
+    movement: h.set && setMeta[h.set] ? moveOf(h.set) : '', bell_kg: h.set && setMeta[h.set] && setMeta[h.set].kg != null ? setMeta[h.set].kg : '', ...capCols() }));
+  return csv(rows, ['t_epoch_ms', 'time', 'bpm', 'rr_ms', 'contact', 'phase', 'set', 'movement', 'bell_kg', 'session_name', 'description']);
+}
+$('btnHrCsv').onclick = () => {
+  if (!hr.length) { setStatus('No heart-rate data yet - press Connect HR (optional)'); return; }
+  download(fname('hr'), hrCsvText());
 };
 
 // ---------- Display ----------
@@ -1599,7 +1748,7 @@ function render() {
     const pw = mean(ms.filter(m => m.P != null).map(m => m.P));
     const dur = type => phases.filter(p => p.phase === type && p.set === s).reduce((x, p) => x + ((p.t1 ?? now) - p.t0), 0);
     const sh = a.filter(isShort).length;
-    const mine = `<td><input class="mine" type="number" inputmode="numeric" min="0" max="999" data-set="${s}" value="${setMeta[s] && setMeta[s].trueReps != null ? setMeta[s].trueReps : ''}" aria-label="Reps you actually did in set ${s}"></td><td><input class="note" type="text" maxlength="120" placeholder="e.g. last 3 half reps" data-set="${s}" value="${(setMeta[s] && setMeta[s].desc || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Notes for set ${s}"></td>`;
+    const hs = hrSet(s), mine = `<td>${hs ? hs.avg + ' / ' + hs.peak : '–'}</td><td><input class="mine" type="number" inputmode="numeric" min="0" max="999" data-set="${s}" value="${setMeta[s] && setMeta[s].trueReps != null ? setMeta[s].trueReps : ''}" aria-label="Reps you actually did in set ${s}"></td><td><input class="note" type="text" maxlength="120" placeholder="e.g. last 3 half reps" data-set="${s}" value="${(setMeta[s] && setMeta[s].desc || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Notes for set ${s}"></td>`;
     const hl = ' · ' + handLabel(s).toLowerCase().replace('auto', 'hand ?'), lp = limbReps([s]).filter(x => x.mv !== 'swing');
     const lpw = lp.length ? fmt(mean(lp.map(x => x.P)), 0) : '–', lwk = lp.length ? fmt(lp.reduce((q, x) => q + x.E, 0) / 1000, 2) : '–';
     if (moveOf(s) === 'squat') { const c = squatCount(s);
@@ -1648,7 +1797,7 @@ setInterval(() => {
   $('phaseTime').textContent = phase === 'idle' ? '–' : mmss(Date.now() - phaseStart);
   if (phase === 'work' && autoLike(moveOf(curSet))) { updateAutoLive(); render(); }
   if (phase === 'rest') render(); // keeps the rest column ticking
-  updateRawInfo();
+  updateRawInfo(); paintHR();
   if (window.__uv) { window.__uv.afterTick(); window.__uv.tick(); }
 }, 500);
 setInterval(() => {   // Press mode live count every 0.25 s
@@ -1803,6 +1952,7 @@ const UV = (() => {
     $('uConnTxt').textContent = ok ? (simTimer && !connected() ? 'Simulator running' : 'Connected') : bt ? 'Not connected' : 'Bluetooth not available';
     $('uConnSub').textContent = bt ? 'Back face of the bell, USB at the top' : 'Use Chrome on Android or a computer (iPhone: Bluefy).';
     $('uConn').textContent = connected() ? 'Disconnect' : 'Connect'; $('uConn').disabled = !bt;
+    paintHrHome();
     $('uStartSub').textContent = ok ? 'Add sets as you go. Summary at the end.' : 'Connect the tracker first.';
     const L = load('kbu_last');
     $('uLast').style.display = L ? '' : 'none';
@@ -1814,6 +1964,17 @@ const UV = (() => {
     }
   }
   $('uConn').onclick = () => $('btnConnect').click();
+  // ---------- heart rate (optional strap; see the HR section above) ----------
+  const hrShown = () => hrWanted || hrNow() != null;
+  function paintHrHome() {
+    const b = hrNow(), bt = !!navigator.bluetooth;
+    $('uHrDot').style.background = b != null ? '#ff6b81' : hrState === 'off' ? '#b9b6ae' : 'var(--ye)';
+    const txt = hrState === 'off' ? 'Not connected' : hrState === 'connecting' ? 'Connecting…' : hrState === 'lost' ? 'Reconnecting…' : b != null ? b + ' BPM' : hrText().startsWith('No skin') ? 'No skin contact' : 'Waiting for a reading';
+    $('uHrTxt').textContent = txt;
+    $('uHrSub').textContent = hrState === 'on' && b == null ? 'Wear the strap and wet the electrodes' : hrState !== 'off' && hrDev && hrDev.name ? hrDev.name : hrMsg || 'Chest strap, e.g. Polar H10';
+    $('uHrConn').textContent = hrWanted ? 'Disconnect' : 'Connect'; $('uHrConn').disabled = !bt;
+  }
+  $('uHrConn').onclick = hrToggle;
   $('uHistory').onclick = () => toast('History comes later. Your last workout shows on this screen.');
   $('uStart').onclick = () => {
     TONE.ensure();
@@ -1864,18 +2025,27 @@ const UV = (() => {
     $('uPressCard').style.display = mv === 'press' ? '' : 'none'; $('uFlowCard').style.display = auto ? '' : 'none';
     if (auto) {
       $('uASw').textContent = pad(c.swing); $('uACl').textContent = pad(c.clean); $('uAPr').textContent = pad(c.press);
-      $('uSetHud').style.gridTemplateColumns = 'repeat(2,minmax(0,1fr))';
-      $('uSetHud').innerHTML = `<div><i>REPS</i><b>${pad(c.total)}</b></div><div><i>KG MOVED</i><b>${c.kg}</b></div>`;
+      $('uSetHud').style.gridTemplateColumns = `repeat(${hrShown() ? 3 : 2},minmax(0,1fr))`;
+      $('uSetHud').innerHTML = `<div><i>REPS</i><b>${pad(c.total)}</b></div><div><i>KG MOVED</i><b>${c.kg}</b></div>` + hrCell();
       $('uFlow').innerHTML = seen.seq.map(k => `<span class="${k === 'swing' ? 'fs' : k === 'clean' ? 'fc' : 'fp'}" title="${k}"></span>`).join('') || '<span class="lab" style="border:0;width:auto;height:auto">Waiting for the first rep…</span>';
     } else {
       $('uBig').textContent = pad(c[mv]); $('uBigLab').textContent = UNIT[mv];
       $('uSingle').dataset.mv = mv; $('uBig').style.setProperty('--pp', (c[mv] % 10 === 0 && c[mv] ? 100 : (c[mv] % 10) * 10) + '%'); $('uRingCap').textContent = UNIT[mv] + ' · RING = 10 PER LAP';
       const sh = mv === 'swing' ? c.shSw : 0;
       $('uShort').style.display = sh ? '' : 'none'; $('uShort').textContent = sh + ' SHORT';
-      $('uSetHud').style.gridTemplateColumns = 'repeat(3,minmax(0,1fr))';
-      $('uSetHud').innerHTML = `<div><i>RPM</i><b>${r0(rpmOf(c.t[mv]))}</b></div><div><i>WATTS</i><b style="color:${isFinite(c.watts) ? '' : 'var(--umut)'}">${r0(c.watts)}</b></div><div><i>KG MOVED</i><b>${c.kg}</b></div>`;
+      $('uSetHud').style.gridTemplateColumns = `repeat(${hrShown() ? 4 : 3},minmax(0,1fr))`;
+      $('uSetHud').innerHTML = `<div><i>RPM</i><b>${r0(rpmOf(c.t[mv]))}</b></div><div><i>WATTS</i><b style="color:${isFinite(c.watts) ? '' : 'var(--umut)'}">${r0(c.watts)}</b></div><div><i>KG MOVED</i><b>${c.kg}</b></div>` + hrCell();
       if (mv === 'press') drawBars(c.bars);
     }
+  }
+  const hrCell = () => hrShown() ? `<div><i>♥ BPM</i><b id="uSetBpm" style="color:#ff6b81">${hrNow() ?? '--'}</b></div>` : '';
+  function paintRestHr(s) {   // rest screen: HR now, the finished set's peak, and how far HR has fallen since the set ended (final at 60 s)
+    const box = $('uRestHr'), hs = s ? hrSet(s) : null;
+    box.style.display = hs || hrShown() ? '' : 'none'; if (box.style.display) return;
+    const now = hrNow(); let drop = '--', grey = true;
+    if (hs && hs.drop60 != null) { drop = '−' + hs.drop60; grey = false; }
+    else if (hs && hs.end != null && now != null && hs.t1 != null && Date.now() - hs.t1 < HR_DROP_MS) drop = (hs.end - now >= 0 ? '−' : '+') + Math.abs(hs.end - now);
+    box.innerHTML = `<div><i>♥ NOW</i><b style="color:#ff6b81">${now ?? '--'}</b></div><div><i>SET PEAK</i><b>${hs ? hs.peak : '--'}</b></div><div><i>DROP IN 60 S</i><b style="color:${grey ? 'var(--umut)' : ''}">${drop}</b></div>`;
   }
   function drawBars(bars) {
     const cv = $('uPressCv'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
@@ -1909,6 +2079,7 @@ const UV = (() => {
     $('uRestTop').textContent = 'WORKOUT · ' + ws.length + ' SET' + (ws.length === 1 ? '' : 'S');
     $('uRestGo').textContent = 'SET ' + pad(ws.length + 1);
     $('uNextTxt').textContent = nextLabel();
+    paintRestHr(s);
     if (!s || !setMeta[s]) { $('uDoneTitle').textContent = 'NO SET YET'; $('uDoneHud').innerHTML = ''; $('uDoneStrip').innerHTML = ''; $('uFixOpen').style.display = 'none'; return; }
     const c = counts(s), mv = c.mv, m = setMeta[s];
     $('uDoneTitle').textContent = 'SET ' + pad(ws.indexOf(s) + 1) + ' DONE';
@@ -1963,7 +2134,7 @@ const UV = (() => {
         if (isFinite(wv)) { b.wW += wv * cnt; b.wN += cnt; }
         kg += kgk; n += cnt;
         rows.push({ set: i + 1, k, auto: c.mv === 'auto', hand: handLabel(s), kg: kgForSet(s) || '?', n: cnt, sh: k === 'swing' ? c.shSw : k === 'press' ? c.shPr : 0,
-                    fixed: c.fixed, rpm, w: wv });
+                    fixed: c.fixed, rpm, w: wv, hr: hrSet(s) });
       });
     });
     const end = W.end || Date.now(), d = new Date(W.start), when = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
@@ -1976,8 +2147,10 @@ const UV = (() => {
       <b style="font-size:34px;line-height:1.05">${b.n}</b><span class="lab">${b.rpmN ? Math.round(b.rpmW / b.rpmN) : '--'} RPM</span>
       <span class="lab" style="color:${b.wN ? 'var(--ink2)' : ''};font-weight:${b.wN ? 700 : 400}">${b.wN ? Math.round(b.wW / b.wN) + ' W AVG' : 'POWER --'}</span><span class="lab">${Math.round(b.kg)} KG</span></div>`; }).join('')
       : '<div class="lab">No reps recorded.</div>';
-    $('uSumTable').innerHTML = '<thead><tr><th>SET</th><th>MOVE</th><th>KG</th><th>REPS</th><th>RPM</th><th>W</th></tr></thead><tbody>' + rows.map(r =>
-      `<tr><td>${pad(r.set)}</td><td>${glyph[r.k]}${r.k.slice(0, 2).toUpperCase()}${r.auto ? '·A' : ''} ${r.hand === 'Both' ? 'B' : (r.hand || '?')}</td><td>${r.kg}</td><td>${r.n}${r.sh || r.fixed ? '<span style="color:#6b6860">*</span>' : ''}</td><td>${r0(r.rpm)}</td><td style="color:${isFinite(r.w) ? 'var(--ink2)' : 'var(--umut)'}">${r0(r.w)}</td></tr>`).join('') + '</tbody>';
+    const anyHr = rows.some(r => r.hr);
+    $('uSumTable').innerHTML = '<thead><tr><th>SET</th><th>MOVE</th><th>KG</th><th>REPS</th><th>RPM</th><th>W</th>' + (anyHr ? '<th>♥ AVG/PK</th>' : '') + '</tr></thead><tbody>' + rows.map(r =>
+      `<tr><td>${pad(r.set)}</td><td>${glyph[r.k]}${r.k.slice(0, 2).toUpperCase()}${r.auto ? '·A' : ''} ${r.hand === 'Both' ? 'B' : (r.hand || '?')}</td><td>${r.kg}</td><td>${r.n}${r.sh || r.fixed ? '<span style="color:#6b6860">*</span>' : ''}</td><td>${r0(r.rpm)}</td><td style="color:${isFinite(r.w) ? 'var(--ink2)' : 'var(--umut)'}">${r0(r.w)}</td>` +
+      (anyHr ? `<td>${r.hr ? r.hr.avg + '/' + r.hr.peak : '--'}</td>` : '') + '</tr>').join('') + '</tbody>';
     const nsh = rows.reduce((a, r) => a + r.sh, 0);
     $('uSumFoot').textContent = [nsh ? '* includes ' + nsh + ' short rep' + (nsh > 1 ? 's' : '') : '', rows.some(r => r.fixed) ? '* count corrected by you' : '', rows.some(r => r.auto) ? '·A = counted in Auto (trial)' : ''].filter(Boolean).join(' · ');
     const bal = balance(limbReps(ws)), bx = $('uSumBal');
@@ -2007,7 +2180,7 @@ const UV = (() => {
   }
   document.querySelectorAll('#uFbBtns button').forEach(b => b.onclick = () => saveFb({ lookPref: b.dataset.p }));
   $('uFbTxt').onchange = () => saveFb({ lookComment: $('uFbTxt').value.trim().slice(0, 300) });
-  $('uExport').onclick = () => { if (document.activeElement === $('uFbTxt')) saveFb({ lookComment: $('uFbTxt').value.trim().slice(0, 300) }); $('btnCsv').click(); };
+  $('uExport').onclick = () => { if (document.activeElement === $('uFbTxt')) saveFb({ lookComment: $('uFbTxt').value.trim().slice(0, 300) }); $('btnCsv').click(); if (hr.length) setTimeout(() => $('btnHrCsv').click(), 400); };
   $('uDone').onclick = () => { W = null; go('home'); };
   document.querySelectorAll('#uv .uTone').forEach(b => b.onclick = () => { TONE.set(!TONE.on); paintTone(); });
   function paintTone() {
@@ -2048,6 +2221,8 @@ const UV = (() => {
       w.style.display = lost || slow ? 'block' : 'none';
       w.textContent = lost ? 'Tracker disconnected. Reconnect from Home; this set keeps what it has counted.' : 'Raw stream below 40 Hz, counts may be off.';
     }
+    if (scr === 'set' && $('uSetBpm')) $('uSetBpm').textContent = hrNow() ?? '--';
+    if (scr === 'rest') { const ws = wSets(); paintRestHr(fixSet || ws[ws.length - 1]); }
     if (scr === 'rest') { $('uRestTime').textContent = phase === 'rest' ? mmss(now - phaseStart) : '–'; $('uRestClock').textContent = W ? clock(now - W.start) : ''; }
   }
 
@@ -2057,6 +2232,8 @@ const UV = (() => {
   return { paint, tick, afterTick, go, get view() { return view; }, get scr() { return scr; }, counts, get W() { return W; } };
 })();
 window.__uv = UV;
+window.__hr = { parseHR, onHR, hrAt, hrSet, hrCsvText, get hr() { return hr; }, get state() { return hrState; } };   // for the tests
+paintHR();
 render();
 </script>
 </body>
