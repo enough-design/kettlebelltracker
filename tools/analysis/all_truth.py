@@ -56,6 +56,8 @@ T = {  # file: {set: (swings, presses, cleans)}
  # 9-12 one-hand right / left / right / left (first one-hand swings).
  'kb_raw_20kg-test_2026-12-04-11-30-05.csv': {1: (20, 0, 0), 2: (10, 0, 0), 3: (20, 0, 0), 4: (10, 0, 0), 7: (0, 0, 0), 8: (0, 0, 0), 9: (10, 0, 0), 10: (10, 0, 0), 11: (10, 0, 0), 12: (10, 0, 0)},
  'kb_raw_2hs-and-single-hs_2026-12-11-16-48-50.csv': {1: (30, 0, 0), 2: (20, 0, 0), 3: (20, 0, 0), 5: (10, 0, 0), 6: (10, 0, 0), 7: (20, 0, 0), 8: (20, 0, 0), 9: (20, 0, 0), 10: (20, 0, 0)},   # 11 Dec, 12 kg, back face: 2HS, then RHS / LHS; 9-10: 10 RHS into 10 LHS. Set 4 disconnected (Nano restarted)
+ 'kb_raw_2hs-and-single-hs_2026-12-12-11-50-39.csv': {1: (20, 0, 0), 2: (20, 0, 0), 3: (20, 0, 0), 4: (30, 0, 0), 5: (60, 0, 0), 6: (40, 0, 0)},   # 12 Dec, 12 kg, RHS / LHS, 5-6 switching every 10 (5: one switch a swing late)
+ 'kb_raw_2hs-and-single-hs_2026-12-12-11-59-31.csv': {1: (30, 0, 0), 2: (20, 0, 0), 3: (15, 0, 0), 4: (20, 0, 0)},   # 12 Dec, 20 kg, 2HS, RHS, LHS, 10 RHS into 10 LHS
  # 4 Dec 11:48 20 kg cleans, right hand, Cleans mode (blind): 10, 10, 5 (hard put-down at the end), 5.
  'kb_raw_20kg-test_2026-12-04-11-48-23.csv': {1: (0, 0, 10), 2: (0, 0, 10), 3: (0, 0, 5), 4: (0, 0, 5)},
  # 4 Dec 12:05 20 kg right, Press mode: set 1 mostly strict, 2-4 push press (5 each, one clean each). Sets 5-6 knee bends (6, 5), 7-8 racked squats
