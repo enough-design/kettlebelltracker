@@ -1074,11 +1074,11 @@ const OHP = (() => {
 // Samples of one set's work phase from the raw stream, in the units the detector expects
 function pressSamples(set) {
   const rows = raw.filter(r => r.set === set && r.phase === 'work');
-  const n = rows.length, s = { ax: new Float64Array(n), ay: new Float64Array(n), az: new Float64Array(n), gm: new Float64Array(n), gx: new Float64Array(n), t: new Float64Array(n), epoch: new Float64Array(n) };
+  const n = rows.length, s = { ax: new Float64Array(n), ay: new Float64Array(n), az: new Float64Array(n), gm: new Float64Array(n), gx: new Float64Array(n), gy: new Float64Array(n), gz: new Float64Array(n), t: new Float64Array(n), epoch: new Float64Array(n) };
   let tt = 0;
   rows.forEach((r, i) => {
     if (i) { let d = r.ms - rows[i - 1].ms; if (d < 0 || d > 5000) d = r.t - rows[i - 1].t; tt += d / 1000; }   // survives a board restart
-    s.ax[i] = r.ax / 1000; s.ay[i] = r.ay / 1000; s.az[i] = r.az / 1000; s.gm[i] = Math.hypot(r.gx, r.gy, r.gz); s.gx[i] = r.gx; s.t[i] = tt; s.epoch[i] = r.t;
+    s.ax[i] = r.ax / 1000; s.ay[i] = r.ay / 1000; s.az[i] = r.az / 1000; s.gm[i] = Math.hypot(r.gx, r.gy, r.gz); s.gx[i] = r.gx; s.gy[i] = r.gy; s.gz[i] = r.gz; s.t[i] = tt; s.epoch[i] = r.t;
   });
   return s;
 }
@@ -1124,7 +1124,17 @@ function finalizeAuto(set) {
   if (!set || !autoLike(moveOf(set))) return;
   const s = pressSamples(set); if (!s.t.length) return;
   const L = OHP.labelSet(s), ep = r => s.epoch[r.k];
-  setMeta[set].auto = { swings: L.swings.map(r => ({ t: ep(r), depth: r.depth, short: r.short })), cleans: L.cleans.map(r => ({ t: ep(r), hand: handOf(r.nx), tflip: r.tflip })),
+  const am = i => Math.hypot(s.ax[i], s.ay[i], s.az[i]);
+  const sf = L.swings.map(r => {   // the swing's float: the longest stretch under 0.55 g around the top (a heavy bell also goes light for
+    let f = -1, best = 0;            // about 0.13 s behind the legs and on the way up; the float itself lasts 0.3-0.4 s)
+    for (let j = Math.max(0, r.k - 50), e = Math.min(s.t.length, r.k + 38); j < e; j++) {
+      if (am(j) >= 0.55) continue; let q = j; while (q + 1 < s.t.length && am(q + 1) < 0.55) q++;
+      if (s.t[q] - s.t[j] > best) { best = s.t[q] - s.t[j]; f = j; } j = q;
+    }
+    return f < 0 ? null : swingFeat(s, f); });
+  let face = L.cleans.length || L.presses.length ? -1 : swingFace(sf.filter((x, i) => !L.swings[i].short));   // a clean or press means the back face
+  if (face == null) face = swingFaceMemo; else swingFaceMemo = face;
+  setMeta[set].auto = { swings: L.swings.map((r, i) => ({ t: ep(r), depth: r.depth, short: r.short, hand: swingHand(sf[i], face) })), cleans: L.cleans.map(r => ({ t: ep(r), hand: handOf(r.nx), tflip: r.tflip })),
                         presses: L.presses.map(r => ({ t: ep(r), rise: r.rise, short: r.short, hand: handOf(r.cnx) })) };   // Auto presses: hand only (no power, see LIMB-MODEL)
 }
 // ---- Cleans mode: real-time clean count (15 Nov) ----
@@ -1200,6 +1210,63 @@ const pressShort = s => { const m = setMeta[s]; return m && m.press ? m.press.re
 const CLEAN_LIFT_DEFAULT = 0.50, LIMB_MIN_REPS = 6;
 let handFlip = false; try { handFlip = localStorage.getItem('kb_handflip') === '1'; } catch (e) {}
 const handOf = nx => nx == null || !isFinite(nx) || nx === 0 ? null : ((nx > 0) !== handFlip ? 'R' : 'L');
+// SWING HAND (12 Dec). A one-hand swing turns the bell about a tilted axis: the main axis of the gyro over one swing (0.6 s before to 0.9 s
+// after the float starts) leans one way for the right hand and the other way for the left; a two-hand swing hardly leans. tilt = its
+// component along the bell's vertical axis (board x), the axis signed so it points along +y. Back face: right below -0.12, left above
+// +0.12, two-hand between. The Nano on the front face is turned 180 deg about the bell's vertical axis, which flips the sign. The face
+// shows in the spin about the handle (gy) just before the float, while the bell swings up: back -200 to -315 dps, front +160 to +340,
+// on every full swing in 34 sets whose face was noted (15 Nov - 12 Dec). A set's face is the majority of its full swings (short ones
+// are less clear), else the last face seen, else back. Cleans, presses, squats and snatches need the back face (the front face rests on
+// the forearm in the rack), so an Auto set with any of them is back face. Blind tests: 11 Dec 12 kg back face, 12 Dec 12 / 20 kg back
+// and 20 kg front face: 304 of 305 one-hand swings the right hand, all 80 two-hand swings two-hand, every mid-set hand switch seen.
+// Hand values: 'R', 'L', '2H' (two hands). handFlip swaps R and L as for cleans.
+const SW_TILT = 0.12, SW_FACE_MIN = 100;
+let swingFaceMemo = -1;   // -1 back, +1 front: the last face a set settled on
+function swingFeat(P, f) {   // P: {t (s), gx, gy, gz} arrays; f: index of the float start
+  const t0 = P.t[f], M = [0, 0, 0, 0, 0, 0]; let n = 0, fy = 0, nf = 0;
+  const acc = j => { const x = P.gx[j], y = P.gy[j], z = P.gz[j]; M[0] += x * x; M[1] += x * y; M[2] += x * z; M[3] += y * y; M[4] += y * z; M[5] += z * z; n++;
+    const d = P.t[j] - t0; if (d >= -0.45 && d <= -0.05) { fy += y; nf++; } };
+  for (let j = f; j >= 0 && P.t[j] >= t0 - 0.6; j--) acc(j);
+  for (let j = f + 1; j < P.t.length && P.t[j] <= t0 + 0.9; j++) acc(j);
+  if (n < 30) return null;
+  let v = [0, 1, 0];
+  for (let it = 0; it < 40; it++) {
+    const w = [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[1] * v[0] + M[3] * v[1] + M[4] * v[2], M[2] * v[0] + M[4] * v[1] + M[5] * v[2]], L = Math.hypot(...w) || 1;
+    v = w.map(q => q / L);
+  }
+  if (v[1] < 0) v = v.map(q => -q);
+  return { tilt: v[0], face: nf ? fy / nf : 0 };
+}
+function swingFace(feats) {   // majority face of the full swings given, or null
+  let s = 0; feats.forEach(x => { if (x && Math.abs(x.face) >= SW_FACE_MIN) s += Math.sign(x.face); });
+  return s > 0 ? 1 : s < 0 ? -1 : null;
+}
+function swingHand(x, face) {
+  if (!x) return null;
+  const d = face > 0 ? -x.tilt : x.tilt;
+  return d < -SW_TILT ? (handFlip ? 'L' : 'R') : d > SW_TILT ? (handFlip ? 'R' : 'L') : '2H';
+}
+// Swings mode: features of a counted rep from the raw stream, once 0.75 s of raw after the rep has arrived (the firmware reports a swing
+// 150 ms after its float starts). undefined until then, null without a raw stream.
+function swingRepFeat(r) {
+  if (r.sw !== undefined) return r.sw;
+  const n = raw.length; if (!n || raw[n - 1].t < r.t + 760) return undefined;
+  let lo = 0, hi = n; const tA = r.t - 1000; while (lo < hi) { const m = (lo + hi) >> 1; if (raw[m].t < tA) lo = m + 1; else hi = m; }
+  const P = { t: [], gx: [], gy: [], gz: [], a: [] };
+  for (let i = lo; i < n && raw[i].t <= r.t + 760; i++) { const q = raw[i]; P.t.push(q.t / 1000); P.gx.push(q.gx); P.gy.push(q.gy); P.gz.push(q.gz); P.a.push(Math.hypot(q.ax, q.ay, q.az) / 1000); }
+  let j = P.t.length - 1; while (j > 0 && P.t[j] > r.t / 1000) j--;            // the sample at the rep message
+  let k = j; while (k > 0 && P.a[k] >= 0.55 && P.t[j] - P.t[k] < 0.4) k--;   // back into the float
+  while (k > 0 && P.a[k - 1] < 0.55) k--;                                      // to its start
+  if (P.a[k] >= 0.55) { k = j; while (k > 0 && P.t[k] > r.t / 1000 - 0.15) k--; }   // no float found: 150 ms before the message
+  r.sw = swingFeat(P, k);
+  return r.sw;
+}
+function swingSetFace(s) {
+  const f = swingFace(reps.filter(r => r.counted && r.set === s && !isShort(r)).map(swingRepFeat));
+  if (f != null) swingFaceMemo = f;
+  return f != null ? f : swingFaceMemo;
+}
+const swingRepHand = r => { const x = swingRepFeat(r); return x ? swingHand(x, swingSetFace(r.set)) : null; };
 function cleanLift() { const el = document.getElementById('cleanH'), v = el ? parseFloat(el.value) : NaN; return v >= 0.2 && v <= 1.0 ? v : CLEAN_LIFT_DEFAULT; }
 function cleanMetrics(r, kg) {
   if (!(kg > 0) || !(r.tflip >= 0.25 && r.tflip <= 1.5)) return null;
@@ -1215,7 +1282,9 @@ function limbReps(sets) {
   sets.forEach(s => {
     const m = setMeta[s] || {}, mv = moveOf(s), kg = kgForSet(s) || 0, manual = m.hand === 'L' || m.hand === 'R' ? m.hand : null, free = m.hand === 'Both';
     if (mv === 'swing') {
-      reps.filter(r => r.counted && r.set === s).forEach(r => { const x = calcMetrics(r, kg); if (x && x.P != null && x.E != null) out.push({ s, mv: 'swing', kg, hand: manual, E: x.E, P: x.P, T: r.interval / 1000, ref: r }); });
+      reps.filter(r => r.counted && r.set === s).forEach(r => { const x = calcMetrics(r, kg); if (!(x && x.P != null && x.E != null)) return;
+        const d = free || manual ? null : swingRepHand(r), hand = free ? null : manual || (d === 'R' || d === 'L' ? d : null);   // two-hand swings are not in the comparison
+        out.push({ s, mv: 'swing', kg, hand, E: x.E, P: x.P, T: r.interval / 1000, ref: r }); });
       return;
     }
     (m.auto ? m.auto.cleans : []).forEach(r => { const x = cleanMetrics(r, kg); if (x) out.push({ s, mv: 'clean', kg, hand: free ? null : manual || r.hand || null, E: x.E, P: x.P, T: x.T, ref: r }); });
@@ -1244,8 +1313,8 @@ const balText = b => !b.ok ? 'NEEDS ' + LIMB_MIN_REPS + '+ REPS EACH SIDE' : b.c
 // hands seen in a set: live from the running detectors, final from the stored reps
 function detectedHands(s) {
   const m = setMeta[s] || {}, mv = moveOf(s);
-  if (mv === 'swing') return [];
-  if (m.auto || m.press) { const a = [].concat(m.auto ? m.auto.cleans : [], m.auto && mv === 'auto' ? m.auto.presses : [], m.press ? m.press.reps : []); return a.map(r => r.hand).filter(Boolean); }
+  if (mv === 'swing') return reps.filter(r => r.counted && r.set === s).map(swingRepHand).filter(Boolean);
+  if (m.auto || m.press) { const a = [].concat(m.auto ? m.auto.cleans : [], m.auto && mv === 'auto' ? m.auto.presses : [], m.auto && mv === 'auto' ? m.auto.swings : [], m.press ? m.press.reps : []); return a.map(r => r.hand).filter(Boolean); }
   if (mv === 'clean') return ((s === cleanFast.set ? cleanFast.hands : m.cleanLive && m.cleanLive.hands) || []).filter(Boolean);
   if (mv === 'press') return s === pressLive.set && pressLive.cnxs ? pressLive.cnxs.map(handOf).filter(Boolean) : [];
   return s === autoLive.set && autoLive.cnxs ? autoLive.cnxs.map(handOf).filter(Boolean) : [];
@@ -1254,9 +1323,9 @@ function detectedHands(s) {
 function handLabel(s) {
   const m = setMeta[s] || {}, h = m.hand;
   if (h === 'L' || h === 'R' || h === 'Both') return h;
-  if (moveOf(s) === 'swing') return h === 'A' ? '?' : (h || 'R');
-  const d = detectedHands(s), r = d.filter(x => x === 'R').length, l = d.length - r;
-  return !d.length ? 'AUTO' : r && l ? 'R+L' : r ? 'R' : 'L';
+  const d = detectedHands(s), r = d.filter(x => x === 'R').length, l = d.filter(x => x === 'L').length, two = d.length - r - l;
+  if (!d.length) return moveOf(s) === 'swing' ? (h === 'A' ? '?' : (h || 'R')) : 'AUTO';
+  return Math.min(r, l) >= 2 ? 'R+L' : two > r + l ? '2H' : r > l ? 'R' : l ? 'L' : '2H';   // one odd rep is not a hand change
 }
 /* LIMB-MODEL END */
 
@@ -1658,6 +1727,7 @@ $('btnCsv').onclick = () => {
       gyro_peak_dps: r.gyroPk, sweep_deg: r.sweep, gyro_launch_dps: r.gyroLaunch,
       bell_kg: kg || '', radius_measured_m: f(m && m.own, 2), radius_used_m: f(m && m.rad, 2), speed_ms: f(m && m.vPk, 2),
       energy_j: f(m && m.E, 1), power_w: f(m && m.P, 1), in_balance: m && m.P != null && used.has(r) ? 1 : '',
+      hand_detected: r.counted && r.set && moveOf(r.set) === 'swing' ? (swingRepHand(r) || '') : '',
       float_depth_g: (r.counted && r.set && moveOf(r.set) === 'swing' && repDepth(r) != null) ? repDepth(r).toFixed(2) : '', short_rep: (r.counted && r.set && moveOf(r.set) === 'swing') ? (isShort(r) ? 1 : 0) : '',
       movement: r.set ? moveOf(r.set) : '', set_mode: r.set ? moveOf(r.set) : '', your_count: (setMeta[r.set] && setMeta[r.set].trueReps != null) ? setMeta[r.set].trueReps : '', set_description: setDesc(r.set), ...capCols()
     };
@@ -1667,7 +1737,7 @@ $('btnCsv').onclick = () => {
     const ar = [];
     if (m.auto) AUTO_KEYS.filter(key => moveOf(s) !== 'clean' || key === 'cleans').forEach(key => m.auto[key].forEach((r, i) => ar.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
       movement: key.slice(0, -1).replace('presse', 'press'), set_mode: moveOf(s), press_height_cm: r.rise != null ? (r.rise * 100).toFixed(0) : '', float_depth_g: r.depth != null ? r.depth.toFixed(2) : '', short_rep: r.short == null ? '' : (r.short ? 1 : 0),
-      ...limbCols(key === 'cleans' ? 'clean' : '', r, kgForSet(s), used), hand_detected: key === 'swings' ? '' : (r.hand || ''),
+      ...limbCols(key === 'cleans' ? 'clean' : '', r, kgForSet(s), used), hand_detected: r.hand || '',
       your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() })));
     ar.sort((x, y) => x.time < y.time ? -1 : 1).forEach(r => rows.push(r));   // in the order they happened
     if (m.squat) m.squat.reps.forEach((r, i) => rows.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
@@ -1848,6 +1918,10 @@ setInterval(() => {
   if (window.__uv) { window.__uv.afterTick(); window.__uv.tick(); }
 }, 500);
 setInterval(() => {   // Press mode live count every 0.25 s
+  if (phase === 'work' && moveOf(curSet) === 'swing') {   // swing hands, each about 0.75 s after its rep
+    const todo = reps.filter(r => r.counted && r.set === curSet && r.sw === undefined);
+    if (todo.length && todo.some(r => swingRepFeat(r) !== undefined)) { render(); if (window.__uv) window.__uv.tick(); }
+  }
   if (phase === 'work' && moveOf(curSet) === 'squat') { const n0 = squatLive.n; updateSquatLive(); if (squatLive.n !== n0) { render(); if (window.__uv) { window.__uv.afterTick(); window.__uv.tick(); } } }
   if (phase === 'work' && moveOf(curSet) === 'press') { const n0 = pressLive.n; updatePressLive(); if (pressLive.n !== n0 || !window.__uv) render(); if (window.__uv && pressLive.n !== n0) { window.__uv.afterTick(); window.__uv.tick(); } }
 }, 250);
@@ -2038,11 +2112,11 @@ const UV = (() => {
     document.querySelectorAll('#uKg button[data-kg]').forEach(b => { b.classList.toggle('sel', +b.dataset.kg === next.kg); b.setAttribute('aria-pressed', +b.dataset.kg === next.kg); });
     $('uKgOther').classList.toggle('sel', !KGS.includes(next.kg)); $('uKgOther').textContent = KGS.includes(next.kg) ? 'Other' : next.kg;
     document.querySelectorAll('#uHand button').forEach(b => { b.classList.toggle('sel', b.dataset.h === next.hand); b.setAttribute('aria-pressed', b.dataset.h === next.hand); });
-    $('uTip').textContent = TIPS[next.mv] + (next.hand === 'A' ? (next.mv === 'swing' ? ' Hand: Auto cannot read swings, so tap Left or Right if you want the sides compared.' : ' Hand: read from the bell (Auto).') : '');
+    $('uTip').textContent = TIPS[next.mv] + (next.hand === 'A' ? (next.mv === 'swing' ? ' Hand: read from the bell (Auto): left, right or two hands. One-hand swings go into the left / right comparison.' : ' Hand: read from the bell (Auto).') : '');
     $('uSetupTitle').textContent = 'SET ' + pad(setsDone() + 1);
     $('uSetupSum').textContent = nextLabel();
   }
-  const nextLabel = () => (MVN[next.mv] + ' · ' + next.kg + ' kg · ' + (next.hand === 'A' && next.mv === 'swing' ? 'HAND ?' : handTxt(next.hand))).toUpperCase();
+  const nextLabel = () => (MVN[next.mv] + ' · ' + next.kg + ' kg · ' + handTxt(next.hand)).toUpperCase();
   document.querySelectorAll('#uMv button').forEach(b => b.onclick = () => { next.mv = b.dataset.mv; store('kbu_next', next); paintSetup(); });
   document.querySelectorAll('#uKg button[data-kg]').forEach(b => b.onclick = () => { next.kg = +b.dataset.kg; store('kbu_next', next); paintSetup(); });
   $('uKgOther').onclick = () => { const v = parseFloat(window.prompt ? prompt('Bell weight in kg', next.kg) : ''); if (v > 0 && v <= 100) { next.kg = v; store('kbu_next', next); paintSetup(); } };
@@ -2205,7 +2279,7 @@ const UV = (() => {
     bx.innerHTML = bal.length ? '<div class="lab">LEFT / RIGHT · MEAN POWER PER REP</div>' + bal.map(b => `<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:11px;font-weight:700;letter-spacing:.06em">${shapeIcon(b.mv)}${MVN[b.mv].toUpperCase()} · ${b.kg} KG</span>
       <span style="font-size:15px"><b>R ${r0(b.R.P)} W</b> <span class="lab" style="display:inline">${b.R.n} reps</span> &nbsp;·&nbsp; <b>L ${r0(b.L.P)} W</b> <span class="lab" style="display:inline">${b.L.n} reps</span></span>
       <span class="lab" style="color:${b.clear ? 'var(--ink2)' : ''};font-weight:${b.clear ? 700 : 400}">${balText(b)}</span></div>`).join('')
-      + '<div class="lab" style="font-size:9px">Relative watts, same bell and movement. Clean power uses a fixed lift height, so it shows how fast the pull was. Swings need a hand picked.</div>' : '';
+      + '<div class="lab" style="font-size:9px">Relative watts, same bell and movement. Clean power uses a fixed lift height, so it shows how fast the pull was. Two-hand swings are not compared.</div>' : '';
     lastSum = { when, mins: Math.max(1, Math.round((end - W.start) / 60000)), kg: Math.round(kg), reps: n, sets: ws.length, by: Object.fromEntries(ks.map(k => [k, by[k].n])) };
     if (ws.length && n) store('kbu_last', lastSum);
   }
