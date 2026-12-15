@@ -4,7 +4,9 @@ const { chromium } = require('playwright'); const fs = require('fs');
 const TRUTH = {
   // 15 Dec, Press mode with racked squats mixed in (blind for the 12 Dec twist rule): squats are not presses
   'kb_raw_ohp-12kg-test-with-squats_2026-12-15-14-29-50.csv': { 1: 10, 2: 10, 3: 6, 4: 6, 5: 6, 6: 6, 7: 5, 8: 5, 9: 5, 10: 2 },
-  'kb_raw_ohp-12kg-test-with-squats_2026-12-15-14-57-51.csv': { 1: 1, 2: 1, 3: 2, 4: 10, 5: 10, 6: 0, 7: 0, 8: 5, 9: 5 },   // file: {set: truth}
+  'kb_raw_ohp-12kg-test-with-squats_2026-12-15-14-57-51.csv': { 1: 1, 2: 1, 3: 2, 4: 10, 5: 10, 6: 0, 7: 0, 8: 5, 9: 5 },
+  // 15 Dec 20:38, blind test of the learned press / squat model (sets 1 and 2: counts as the page showed, James reported no error there)
+  'kb_raw_ohp-12kg-test-with-squats_2026-12-15-20-38-49.csv': { 1: 15, 2: 10, 3: 0, 4: 0, 5: 6, 6: 6, 7: 10, 8: 10 },   // file: {set: truth}
   'kb_raw_12kg-ohp-rh_2026-11-12-21-38-28.csv': { 1: 8, 2: 8, 3: 8 },
   'kb_raw_12kg-ohp-rh_2026-11-12-21-55-53.csv': { 1: 8, 3: 8 },
   'kb_raw_12kg-ohp-rh_2026-11-12-22-20-49.csv': { 1: 8, 2: 8, 3: 8 },
