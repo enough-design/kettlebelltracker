@@ -1124,7 +1124,17 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
         && r.turn < SQUAT_MAX_TURN);                 // and the bell steady: the rack between two presses reads as a deep dip, but turns more
   }
   const squatLiveReps = s => s.ax.length ? squatReps(s, s.t[s.ax.length - 1] - SQUAT_LAG) : [];
-  const OHP = { finalReps, liveReps, labelSet, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps, pressTwist };
+  // A press only the live count saw (15 Dec): check it again on the whole set (its top = the highest point of the trace within 0.6 s);
+  // a live rep seen on part of the data can be a squat or the bell settling that the whole set shows plainly.
+  const LIVE_ONLY_RISE = 0.35;   // real presses rise 0.35 m or more in the whole-set trace (382 labelled presses); the brief live extras of 15 Dec 0.18-0.33
+  function liveRepOk(s, k0) {
+    const z = heightTrace(s), n = z.length; let k = Math.max(0, Math.min(n - 1, k0));
+    for (let j = Math.max(0, k0 - 0.6 * FS); j <= Math.min(n - 1, k0 + 0.6 * FS); j++) if (z[j] > z[k]) k = j;
+    let lo = z[k]; for (let j = Math.max(0, k - 2 * FS); j < k; j++) lo = Math.min(lo, z[j]);
+    for (let j = Math.max(0, k - 1.5 * FS); j < k; j++) if (s.gm[j] >= TW_BURST) return false;   // the bell settling just after a clean
+    return z[k] - lo >= LIVE_ONLY_RISE && !squatLike(s, z, k) && !nearPutDown(s, k);
+  }
+  const OHP = { finalReps, liveReps, labelSet, liveRepOk, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps, pressTwist };
   return OHP;
 })();
 /* OHP-DETECTOR END */
@@ -1161,8 +1171,16 @@ function finalizePress(set) {
   // count catches a press the whole-set trace can lose next to a put-down, 16 Nov 11:02 set 2). Live press times drift up to about 1 s
   // from the whole-set ones, so an extra press takes the live press furthest from every final press.
   if (pressLive.set === set && pressLive.reps && pressLive.n > reps.length) {
-    const pool = pressLive.reps.map(l => ({ l, d: Math.min(...reps.map(r => Math.abs(r.t - l.t)), Infinity) })).sort((a, b) => b.d - a.d);
-    pool.slice(0, pressLive.n - reps.length).forEach(({ l }) => reps.push({ t: l.t, rise: l.rise, short: false, fromLive: true, hand: handOf(l.cnx) }));   // power not taken from a live-only press
+    // (15 Dec) a live-only press must also pass the squat and put-down checks on the whole set: brief live reps from part of the data
+    // (squats, the bell settling after the clean or before the put-down) were kept and the final count never dropped them
+    const kOf = tt => { let k = 0; for (let i = 0; i < s.epoch.length; i++) if (Math.abs(s.epoch[i] - tt) < Math.abs(s.epoch[k] - tt)) k = i; return k; };
+    // pair live and final presses one to one, closest first, within 2.5 s (a live top can sit 2-3 s from the whole-set one, 15 Dec);
+    // only unpaired live presses can add to the count, furthest from a final press first
+    const pairs = []; pressLive.reps.forEach((l, i) => reps.forEach((r, j) => { const d = Math.abs(r.t - l.t); if (d <= 2500) pairs.push({ i, j, d }); }));
+    const usedL = new Set(), usedF = new Set(); pairs.sort((a, b) => a.d - b.d).forEach(x => { if (!usedL.has(x.i) && !usedF.has(x.j)) { usedL.add(x.i); usedF.add(x.j); } });
+    const pool = pressLive.reps.filter((l, i) => !usedL.has(i)).map(l => ({ l, d: Math.min(...reps.map(r => Math.abs(r.t - l.t)), Infinity) }))
+      .filter(x => OHP.liveRepOk(s, kOf(x.l.t))).sort((a, b) => b.d - a.d);
+    pool.slice(0, Math.max(0, pressLive.n - reps.length)).forEach(({ l }) => reps.push({ t: l.t, rise: l.rise, short: false, fromLive: true, hand: handOf(l.cnx) }));   // power not taken from a live-only press
     reps.sort((a, b) => a.t - b.t);
   }
   setMeta[set].press = { reps };
