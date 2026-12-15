@@ -970,7 +970,49 @@ const OHP = (() => {
     }
     return { twist, twMax };
   }
-  function squatLike(s, z, k) { const w = pressTwist(s, z, k); return w.twist < SQ_TWIST && w.twMax < SQ_TWIST_MAX; }
+  // 15 Dec: press vs racked squat by a small learned model (logistic regression) in place of the twist-only rule. Every rep is described
+  // by 16 numbers; trained on James's pure press sets (399 reps) and pure squat sets (136), tested leave-one-session-out: presses lost
+  // 6, squats counted 5, mixed-set count error 2 (twist rule: 4, 10, 7). tools/analysis/press_squat_ml/. Strongest: gyro activity about
+  // the board's y and z axes during the rep, then twist. One person, mostly 12 kg, back face: retrain as labelled sets come in.
+  const PS_MODEL = {"F": ["twist", "twMax", "gMean", "gx", "gy", "gz", "ctxTop", "ctxBot", "dwellTop", "dwellBot", "avUp", "avDn", "durUp", "durDn", "rise", "fall"], "w": [0.08408, -0.005064, 0.024762, -0.011623, 0.133102, 0.144009, -0.000394, 4.178699, -2.99349, 3.550981, 0.269137, 0.240707, 0.165288, 1.359033, -3.878637, -4.441725], "b": -5.673721};
+  function vertAcc(s) {   // gravity tracked with the gyro, pulled towards the accelerometer when the bell is near 1 g and turning slowly
+    if (s._av && s._av.length === s.ax.length) return s._av;
+    const n = s.ax.length, av = new Float64Array(n); let g = [0, 0, 0];
+    for (let i = 0; i < Math.min(n, 25); i++) { g[0] += s.ax[i]; g[1] += s.ay[i]; g[2] += s.az[i]; }
+    let L = Math.hypot(g[0], g[1], g[2]) || 1; g = g.map(v => v / L);
+    for (let i = 0; i < n; i++) {
+      const a = [s.ax[i], s.ay[i], s.az[i]], am = Math.hypot(a[0], a[1], a[2]);
+      if (i > 0) { const dt = s.t[i] - s.t[i - 1], w = [s.gx[i] * DEG, s.gy[i] * DEG, s.gz[i] * DEG];
+        const c = [w[1] * g[2] - w[2] * g[1], w[2] * g[0] - w[0] * g[2], w[0] * g[1] - w[1] * g[0]]; g = [g[0] - c[0] * dt, g[1] - c[1] * dt, g[2] - c[2] * dt]; }
+      if (Math.abs(am - 1) < 0.15 && s.gm[i] < 120) g = g.map((v, j) => v * 0.98 + 0.02 * a[j] / am);
+      L = Math.hypot(g[0], g[1], g[2]) || 1; g = g.map(v => v / L);
+      av[i] = ((a[0] * g[0] + a[1] * g[1] + a[2] * g[2]) - 1) * 9.81;
+    }
+    return (s._av = av);
+  }
+  function pressFeat(s, z, k) {
+    const n = z.length, av = vertAcc(s); let li = k, ri = k;
+    for (let j = Math.max(0, k - 2 * FS); j < k; j++) if (z[j] < z[li]) li = j;
+    for (let j = k; j < Math.min(n, k + 2 * FS); j++) if (z[j] < z[ri]) ri = j;
+    const w = pressTwist(s, z, k), rng = z[k] - Math.min(z[li], z[ri]) || 1e-3;
+    let top = 0, bot = 0, gsum = 0, gx = 0, gy = 0, gz = 0, avUp = 0, avDn = 0;
+    for (let j = li; j <= ri; j++) { if (z[j] > z[k] - 0.15 * rng) top++; if (z[j] < Math.min(z[li], z[ri]) + 0.15 * rng) bot++;
+      gsum += s.gm[j]; gx += Math.abs(s.gx[j]); gy += Math.abs(s.gy[j]); gz += Math.abs(s.gz[j]); avUp = Math.max(avUp, av[j]); avDn = Math.min(avDn, av[j]); }
+    const m = ri - li + 1; let cTop = 0, cBot = 0, cN = 0;
+    for (let j = Math.max(0, k - 3 * FS); j < Math.min(n, k + 3 * FS); j++) { cN++; if (z[j] > z[k] - 0.25 * rng) cTop++; if (z[j] < z[li] + 0.25 * rng) cBot++; }
+    return { twist: w.twist, twMax: w.twMax, gMean: gsum / m, gx: gx / m, gy: gy / m, gz: gz / m, ctxTop: cTop / cN, ctxBot: cBot / cN, dwellTop: top / m, dwellBot: bot / m,
+      avUp, avDn, durUp: s.t[k] - s.t[li], durDn: s.t[ri] - s.t[k], rise: z[k] - z[li], fall: z[k] - z[ri] };
+  }
+  function pressProb(s, z, k) {   // probability that the rep at k is a press rather than a racked squat
+    const f = pressFeat(s, z, k); let x = PS_MODEL.b; PS_MODEL.F.forEach((name, i) => { x += PS_MODEL.w[i] * f[name]; });
+    return 1 / (1 + Math.exp(-x));
+  }
+  // A rep straight after a clean (Auto clean-and-press) is outside what the model was trained on (Press-mode sets: 12 Dec 13:05 set 2
+  // fell from 10 to 5 presses): there the twist rule decides.
+  function squatLike(s, z, k) {
+    for (let j = Math.max(0, k - 2.5 * FS); j < k; j++) if (s.gm[j] >= TW_BURST) { const w = pressTwist(s, z, k); return w.twist < SQ_TWIST && w.twMax < SQ_TWIST_MAX; }
+    return pressProb(s, z, k) < 0.5;
+  }
   function nearPutDown(s, k) {   // a twist >= 350 dps from 0.2 s before to 0.5 s after a hump top: the bell being put down
     for (let j = Math.max(0, k - PUTDOWN_PRE * FS); j <= Math.min(s.gm.length - 1, k + PUTDOWN_W * FS); j++) if (s.gm[j] >= PUTDOWN_G) return true;
     return false;
@@ -1134,7 +1176,7 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
     for (let j = Math.max(0, k - 1.5 * FS); j < k; j++) if (s.gm[j] >= TW_BURST) return false;   // the bell settling just after a clean
     return z[k] - lo >= LIVE_ONLY_RISE && !squatLike(s, z, k) && !nearPutDown(s, k);
   }
-  const OHP = { finalReps, liveReps, labelSet, liveRepOk, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps, pressTwist };
+  const OHP = { pressProb, pressFeat, finalReps, liveReps, labelSet, liveRepOk, LIVE_LAG, heightTrace, findPeaks, filtfilt, F, FS, squatReps, squatLiveReps, pressTwist };
   return OHP;
 })();
 /* OHP-DETECTOR END */
