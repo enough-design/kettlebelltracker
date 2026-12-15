@@ -51,7 +51,8 @@ const parseCsv = t => { const [h, ...L] = t.trim().split('\n'); const H = h.spli
   ck(/Not connected \(optional\)/.test(await page.textContent('#hrStatus')), 'status says HR is optional and not connected');
   await page.evaluate(() => $('btnSim').onclick()); await page.click('#btnStart'); await page.waitForTimeout(4000); await page.click('#btnStop');
   let [rc] = await grab(1, () => page.click('#btnCsv')); let R = parseCsv(rc.text);
-  ck(HRCOLS.every((c, i) => R.H[R.H.length - 5 + i] === c) && R.H.indexOf('description') === R.H.length - 6, 'reps CSV: HR columns appended at the end, earlier columns unmoved');
+  { const d = R.H.indexOf('description');   // 12 Dec: press_twist_deg was appended after the HR columns
+    ck(HRCOLS.every((c, i) => R.H[d + 1 + i] === c) && R.H[d + 6] === 'press_twist_deg' && d + 7 === R.H.length, 'reps CSV: HR columns after description, then press_twist_deg; earlier columns unmoved'); }
   ck(R.rows.length > 0 && R.rows.every(r => HRCOLS.every(c => r[c] === '')), 'without a strap the HR columns are empty (' + R.rows.length + ' rows)');
   const none = await grab(1, () => page.click('#btnHrCsv'));
   ck(none.length === 0 && /No heart-rate data/.test(await page.textContent('#status')), 'Export HR CSV with no strap downloads nothing and says why');
