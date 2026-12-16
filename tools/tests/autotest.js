@@ -12,6 +12,8 @@ if (!process.env.NO_SQUATS) {
    [B, 1, 1, 0], [B, 2, 1, 0], [B, 3, 2, 0], [B, 4, 10, 0], [B, 5, 10, 0], [B, 6, 0, 5], [B, 7, 0, 5], [B, 8, 5, 5], [B, 9, 5, 5],
    [D, 1, 15, 0], [D, 2, 10, 0], [D, 3, 0, 10], [D, 4, 0, 10], [D, 5, 6, 6], [D, 6, 6, 6], [D, 7, 10, 10], [D, 8, 10, 10]]
     .forEach(([f, st, pr, sqn]) => { (TRUTH[f] = TRUTH[f] || {})[st] = [0, pr, null, sqn]; });
+  // 16 Dec 10:24, Auto clean, squat, press (blind for squats in Auto): [swings, presses, cleans, squats]; set 1 as the page showed it (James: correct)
+  Object.assign(TRUTH['kb_raw_12kg-auto-test_2026-12-16-10-24-35.csv'] = {}, { 1: [0, 1, 1, 1], 2: [0, 4, 5, 4], 3: [0, 4, 5, 4], 4: [0, 5, 6, 5], 5: [0, 6, 6, 6], 6: [0, 5, 5, 5], 7: [0, 5, 5, 5], 8: [0, 5, 1, 5], 9: [0, 6, 1, 6] });
 }
 function parse(f) {
   const [h, ...L] = fs.readFileSync('data/raw/' + f, 'utf8').trim().split('\n'); const H = h.split(','); const ix = n => H.indexOf(n);
