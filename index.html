@@ -974,7 +974,7 @@ const OHP = (() => {
   // by 16 numbers; trained on James's pure press sets (399 reps) and pure squat sets (136), tested leave-one-session-out: presses lost
   // 6, squats counted 5, mixed-set count error 2 (twist rule: 4, 10, 7). tools/analysis/press_squat_ml/. Strongest: gyro activity about
   // the board's y and z axes during the rep, then twist. One person, mostly 12 kg, back face: retrain as labelled sets come in.
-  const PS_MODEL = {"F": ["twist", "twMax", "gMean", "gx", "gy", "gz", "ctxTop", "ctxBot", "dwellTop", "dwellBot", "avUp", "avDn", "durUp", "durDn", "rise", "fall"], "w": [0.08408, -0.005064, 0.024762, -0.011623, 0.133102, 0.144009, -0.000394, 4.178699, -2.99349, 3.550981, 0.269137, 0.240707, 0.165288, 1.359033, -3.878637, -4.441725], "b": -5.673721};
+  const PS_MODEL = {"F": ["twist", "twMax", "gMean", "gx", "gy", "gz", "ctxTop", "ctxBot", "dwellTop", "dwellBot", "avUp", "avDn", "durUp", "durDn", "rise", "fall", "sinceBurst", "toBurst"], "w": [0.062656, 0.006936, 0.024029, -0.015676, 0.137527, 0.128666, -3.014648, 2.05103, -1.413352, 7.085157, 0.253195, 0.295444, -0.019497, 1.850126, -4.029596, -4.058503, -0.311678, 0.266909], "b": -3.897545};
   function vertAcc(s) {   // gravity tracked with the gyro, pulled towards the accelerometer when the bell is near 1 g and turning slowly
     if (s._av && s._av.length === s.ax.length) return s._av;
     const n = s.ax.length, av = new Float64Array(n); let g = [0, 0, 0];
@@ -990,6 +990,12 @@ const OHP = (() => {
     }
     return (s._av = av);
   }
+  function burstTiming(s, k) {   // seconds since the last clean-sized burst (>= 300 dps) before the rep and to the next one after it, capped at 5
+    const n = s.gm.length; let a = 5, b = 5;
+    for (let j = k - 1; j >= Math.max(0, k - 5 * FS); j--) if (s.gm[j] >= 300) { a = s.t[k] - s.t[j]; break; }
+    for (let j = k; j < Math.min(n, k + 5 * FS); j++) if (s.gm[j] >= 300) { b = s.t[j] - s.t[k]; break; }
+    return { sinceBurst: a, toBurst: b };
+  }
   function pressFeat(s, z, k) {
     const n = z.length, av = vertAcc(s); let li = k, ri = k;
     for (let j = Math.max(0, k - 2 * FS); j < k; j++) if (z[j] < z[li]) li = j;
@@ -1001,7 +1007,7 @@ const OHP = (() => {
     const m = ri - li + 1; let cTop = 0, cBot = 0, cN = 0;
     for (let j = Math.max(0, k - 3 * FS); j < Math.min(n, k + 3 * FS); j++) { cN++; if (z[j] > z[k] - 0.25 * rng) cTop++; if (z[j] < z[li] + 0.25 * rng) cBot++; }
     return { twist: w.twist, twMax: w.twMax, gMean: gsum / m, gx: gx / m, gy: gy / m, gz: gz / m, ctxTop: cTop / cN, ctxBot: cBot / cN, dwellTop: top / m, dwellBot: bot / m,
-      avUp, avDn, durUp: s.t[k] - s.t[li], durDn: s.t[ri] - s.t[k], rise: z[k] - z[li], fall: z[k] - z[ri] };
+      avUp, avDn, durUp: s.t[k] - s.t[li], durDn: s.t[ri] - s.t[k], rise: z[k] - z[li], fall: z[k] - z[ri], ...burstTiming(s, k) };
   }
   function pressProb(s, z, k) {   // probability that the rep at k is a press rather than a racked squat
     const f = pressFeat(s, z, k); let x = PS_MODEL.b; PS_MODEL.F.forEach((name, i) => { x += PS_MODEL.w[i] * f[name]; });
