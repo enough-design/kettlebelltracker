@@ -13,6 +13,8 @@ if (!process.env.NO_SQUATS) {
    [D, 1, 15, 0], [D, 2, 10, 0], [D, 3, 0, 10], [D, 4, 0, 10], [D, 5, 6, 6], [D, 6, 6, 6], [D, 7, 10, 10], [D, 8, 10, 10]]
     .forEach(([f, st, pr, sqn]) => { (TRUTH[f] = TRUTH[f] || {})[st] = [0, pr, null, sqn]; });
   // 16 Dec 10:24, Auto clean, squat, press (blind for squats in Auto): [swings, presses, cleans, squats]; set 1 as the page showed it (James: correct)
+  // 16 Dec 11:08, Auto clean / squat / press, second file (set 9: order not kept, left out)
+  Object.assign(TRUTH['kb_raw_12kg-auto-test_2026-12-16-11-08-39.csv'] = {}, { 1: [0, 0, 1, 10], 2: [0, 0, 1, 10], 3: [0, 10, 1, 0], 4: [0, 10, 1, 0], 5: [0, 5, 5, 5], 6: [0, 5, 5, 5], 7: [0, 5, 10, 5], 8: [0, 5, 10, 5], 10: [0, 4, 4, 4], 11: [0, 4, 4, 4], 12: [0, 4, 4, 4], 13: [0, 5, 5, 5] });
   Object.assign(TRUTH['kb_raw_12kg-auto-test_2026-12-16-10-24-35.csv'] = {}, { 1: [0, 1, 1, 1], 2: [0, 4, 5, 4], 3: [0, 4, 5, 4], 4: [0, 5, 6, 5], 5: [0, 6, 6, 6], 6: [0, 5, 5, 5], 7: [0, 5, 5, 5], 8: [0, 5, 1, 5], 9: [0, 6, 1, 6] });
 }
 function parse(f) {
