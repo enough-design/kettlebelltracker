@@ -2107,8 +2107,9 @@ function baroAtRows() {
 $('btnRawCsv').onclick = () => {
   if (!raw.length) { setStatus('No raw data yet - press Start set while connected'); return; }
   const pr = baroAtRows();
-  const rows = raw.map((r, i) => ({ ...r, t_epoch_ms: r.t, your_count: (setMeta[r.set] && setMeta[r.set].trueReps != null) ? setMeta[r.set].trueReps : '', set_description: setDesc(r.set), ...capCols(), pressure_pa: pr[i] }));
-  download(fname('raw'), csv(rows, ['t_epoch_ms', 'ms', 'phase', 'set', 'ax', 'ay', 'az', 'gx', 'gy', 'gz', 'movement', 'bell_kg', 'your_count', 'set_description', 'session_name', 'description', 'pressure_pa']));
+  const rows = raw.map((r, i) => ({ ...r, t_epoch_ms: r.t, your_count: (setMeta[r.set] && setMeta[r.set].trueReps != null) ? setMeta[r.set].trueReps : '', set_description: setDesc(r.set), ...capCols(), pressure_pa: pr[i],
+    complex_plan: setMeta[r.set] && setMeta[r.set].plan ? cxText(setMeta[r.set].plan) : '' }));   // the plan the page counted against (18 Dec)
+  download(fname('raw'), csv(rows, ['t_epoch_ms', 'ms', 'phase', 'set', 'ax', 'ay', 'az', 'gx', 'gy', 'gz', 'movement', 'bell_kg', 'your_count', 'set_description', 'session_name', 'description', 'pressure_pa', 'complex_plan']));
 };
 
 // One row per strap reading (about 1 a second). t_epoch_ms is the same clock as the raw CSV's t_epoch_ms, so the files line up.
@@ -2162,7 +2163,7 @@ function render() {
     : cleanM
     ? (ac ? (ac.final ? 'final count' : 'live' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, count may be off' : '')) : '')
     : cx
-    ? 'cleans / presses / squats' + (ac ? ' · ' + cxProgressText(curSet) + (ac.final ? ' · final' : ' · live') : (setMeta[curSet] && setMeta[curSet].plan ? '' : ' · plan: ' + cxText(cxPlan)))
+    ? 'cleans / presses / squats' + (ac ? ' · ' + cxProgressText(curSet) + (ac.final ? ' · final' : ' · live') : '') + ' · plan: ' + cxText(setMeta[curSet] && setMeta[curSet].plan || cxPlan)
     : auto
     ? 'swings / cleans / presses / squats' + (ac ? (ac.final ? ' · final' + (autoShort(curSet) ? ' · ' + autoShort(curSet) + ' short' : '') + ' · Nano counted ' + nanoSwings(curSet) + ' swings' : ' · live' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, counts may be off' : '')) : '')
     : press
