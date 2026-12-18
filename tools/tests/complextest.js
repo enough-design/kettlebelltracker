@@ -4,14 +4,15 @@ const { chromium } = require('playwright'); const fs = require('fs');
 const P=(steps,rounds=1)=>({steps,rounds});
 const A='kb_raw_12kg-auto-test_2026-12-16-10-24-35.csv',B='kb_raw_12kg-auto-test_2026-12-16-11-08-39.csv',C='kb_raw_12kg-auto-test_2026-12-16-11-39-58.csv',D='kb_raw_12kg-auto-test_2026-12-18-12-28-02.csv',E='kb_raw_12kg-auto-test_2026-12-18-12-38-24.csv';
 const CSP=[['C',1],['S',1],['P',1]], CPS=[['C',1],['P',1],['S',1]], CPS0=CPS, C1P2S3=[['C',1],['P',2],['S',3]];
-const F='kb_raw_12kg-complex-test_2026-12-18-13-56-54.csv', G='kb_raw_12kg-complex-test_2026-12-18-14-04-36.csv', C2P2S2=[['C',2],['P',2],['S',2]];
+const F='kb_raw_12kg-complex-test_2026-12-18-13-56-54.csv', G='kb_raw_12kg-complex-test_2026-12-18-14-04-36.csv', C2P2S2=[['C',2],['P',2],['S',2]], H='kb_raw_12kg-complex-test_2026-12-18-14-30-44.csv';
 const JOBS=[[A,1,P(CSP)],[A,4,P([['C',6],['S',5],['P',5]])],[A,5,P([['C',6],['S',6],['P',6]])],[A,6,P(CSP,5)],[A,7,P(CSP,5)],[A,8,P([['C',1],['S',5],['P',5]])],[A,9,P([['C',1],['S',2],['P',2],['S',2],['P',2],['S',2],['P',2]])],
  [B,1,P([['C',1],['S',10]])],[B,2,P([['C',1],['S',10]])],[B,3,P([['C',1],['P',10]])],[B,4,P([['C',1],['P',10]])],[B,5,P(CSP,5)],[B,6,P(CSP,5)],[B,7,P([['C',10],['S',5],['P',5]])],[B,8,P([['C',10],['S',5],['P',5]])],[B,10,P(CPS,4)],[B,11,P(CPS,4)],[B,12,P(CPS,4)],[B,13,P(CPS,5)],
  [C,1,P(CPS,10)],[C,2,P(CPS,8)],[C,3,P(CSP,7)],[C,4,P(CSP,5)],[C,5,P([['C',1],['S',10]])],[C,6,P([['C',1],['S',10]])],[C,7,P([['C',1],['P',10]])],[C,9,P([['C',1],['P',10]])],
  [D,1,P(CPS,6)],[D,2,P(CPS,6)],[D,3,P(CPS,6)],[D,4,P(CPS,6)],[D,5,P(CSP,6)],[D,6,P(CSP,6)],[D,7,P([['C',1],['S',5]])],[D,8,P([['C',1],['S',5]])],[D,9,P(CSP,5)],[D,10,P(CSP,6)],
  [E,1,P(CPS,8)],[E,2,P(CPS,8)],[E,3,P(CPS,8)],
  [F,1,P(C1P2S3)],[F,2,P(C1P2S3)],[F,3,P(C1P2S3)],[F,4,P(C1P2S3)],
- [G,3,P(C2P2S2,4)],[G,4,P(C2P2S2,4)]];
+ [G,3,P(C2P2S2,4)],[G,4,P(C2P2S2,4)],
+ [H,2,P(C1P2S3,2)],[H,3,P(C1P2S3,2)],[H,4,P(C1P2S3,2)],[H,5,P(C1P2S3,2)]];
 // Rest pressed after one round of a 4-round plan (what James did, 18 Dec): the counts must be the one round done, and the note must say so.
 const EARLY=[[F,1,P(C1P2S3,4),[1,2,3]],[F,2,P(C1P2S3,4),[1,2,3]],[F,3,P(C1P2S3,4),[1,2,3]],[F,4,P(C1P2S3,4),[1,2,3]],[G,1,P(C2P2S2,4),[2,2,2]],[G,2,P(C2P2S2,4),[2,2,2]]];
 // The 18 Dec 13:56 sets replayed with the wrong plan (the default 1C 1P 1S x 5): the counts should be what was done (1 / 2 / 3), not the plan.

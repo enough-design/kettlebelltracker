@@ -1594,7 +1594,7 @@ function setPhase(p) {
   save(); updateButtons(); render(); paintHR();
 }
 
-$('btnStart').onclick = () => { setPhase('work'); enableRaw(); };
+$('btnStart').onclick = () => { autoSet = { still: null, onset: null, floorSeen: false, startedAt: 0, lifted: false }; setPhase('work'); enableRaw(); };
 $('btnRest').onclick = () => setPhase('rest');
 $('btnStop').onclick = () => { setPhase('idle'); disableRaw(); };
 
@@ -1949,7 +1949,7 @@ function onRaw(dv) {
 // the bell was set down upright for 3-6 s mid-set; 2 extra (bell tipped on its side and stood up again); the floor-bang tests start no set.
 // The set ends a median 0.8 s before James pressed Rest.
 const AS = { STILL: 4, STILL_G: 0.04, UP: 0.95, END: 2.0, LIFT: 100, TILT: 0.8, JOLT: 1.35, ONSET: 0.2, BACK: 1.0, MIN_SET: 3.0, FLOOR_SEEN: 1.0 };
-let autoSetOn = false, autoSet = { still: null, onset: null, floorSeen: false, startedAt: 0 };
+let autoSetOn = false, autoSet = { still: null, onset: null, floorSeen: false, startedAt: 0, lifted: false };
 try { autoSetOn = localStorage.getItem('kb_autoset') === '1'; } catch (e) {}
 function autoSetFeed(q) {
   if (!autoSetOn || phase === 'idle') return;
@@ -1958,7 +1958,10 @@ function autoSetFeed(q) {
   const floor = gm < AS.STILL && Math.abs(a - 1) < AS.STILL_G && up > AS.UP;
   autoSet.still = floor ? (autoSet.still == null ? t : autoSet.still) : null;
   if (phase === 'work') {
-    if (autoSet.still != null && t - autoSet.still >= AS.END) {
+    if (gyz > AS.LIFT || up < AS.TILT || a > AS.JOLT) autoSet.lifted = true;
+    // a set started with the button (18 Dec 14:30: Start pressed with the bell on the floor ended the set at once) ends only once the
+    // bell has been lifted and put down again
+    if (autoSet.lifted && autoSet.still != null && t - autoSet.still >= AS.END) {
       if (t - autoSet.startedAt < AS.MIN_SET + AS.END && autoSet.startedAt) { autoSetUndo(); return; }
       setPhase('rest'); autoSet.floorSeen = true; autoSet.onset = null;
     }
@@ -1970,7 +1973,7 @@ function autoSetFeed(q) {
   autoSet.onset = moving ? (autoSet.onset == null ? t : autoSet.onset) : null;
   if (autoSet.onset != null && t - autoSet.onset >= AS.ONSET) {
     const from = (autoSet.onset - AS.BACK) * 1000; autoSet.floorSeen = false; autoSet.still = null; autoSet.onset = null;
-    setPhase('work'); autoSet.startedAt = t;
+    setPhase('work'); autoSet.startedAt = t; autoSet.lifted = true;
     for (let i = raw.length - 1; i >= 0 && raw[i].t >= from; i--) Object.assign(raw[i], { phase: 'work', set: curSet, movement: moveOf(curSet), bell_kg: setMeta[curSet].kg != null ? setMeta[curSet].kg : '' });
   }
 }
@@ -1982,7 +1985,7 @@ function autoSetUndo() {   // a lift too short to be a set: back to rest, as if 
 }
 $('autoSet').checked = autoSetOn;
 $('autoSet').addEventListener('change', () => { autoSetOn = $('autoSet').checked; try { localStorage.setItem('kb_autoset', autoSetOn ? '1' : '0'); } catch (e) {}
-  autoSet = { still: null, onset: null, floorSeen: phase !== 'work', startedAt: 0 }; if (autoSetOn && connected() && phase === 'idle') { setPhase('rest'); enableRaw(); } render(); });
+  autoSet = { still: null, onset: null, floorSeen: phase !== 'work', startedAt: 0, lifted: phase === 'work' }; if (autoSetOn && connected() && phase === 'idle') { setPhase('rest'); enableRaw(); } render(); });
 // Pressure packet (v5): u32 t0 (device millis), u8 count, then count x (u8 dtMs, i24 counts); Pa = counts / 40.96
 let baroMissing = null, baroBus = null;   // WHO_AM_I answer the Nano sends when it cannot find the barometer (packet with n = 0)
 function onBaro(dv) {
@@ -2209,7 +2212,7 @@ function render() {
   drawChart(cur);
 
   const now = Date.now();
-  const setNums = [...new Set(phases.map(p => p.set))];
+  const setNums = [...new Set(phases.map(p => p.set))].filter(s => s > 0);   // set 0 = waiting before the first set (Auto sets ticked), not a set
   const isPressSet = s => moveOf(s) === 'press';
   const tbl = $('sets');
   if (!(document.activeElement && tbl.contains(document.activeElement))) tbl.innerHTML = setNums.map(s => {
