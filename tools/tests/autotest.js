@@ -13,6 +13,8 @@ if (!process.env.NO_SQUATS) {
    [D, 1, 15, 0], [D, 2, 10, 0], [D, 3, 0, 10], [D, 4, 0, 10], [D, 5, 6, 6], [D, 6, 6, 6], [D, 7, 10, 10], [D, 8, 10, 10]]
     .forEach(([f, st, pr, sqn]) => { (TRUTH[f] = TRUTH[f] || {})[st] = [0, pr, null, sqn]; });
   // 16 Dec 10:24, Auto clean, squat, press (blind for squats in Auto): [swings, presses, cleans, squats]; set 1 as the page showed it (James: correct)
+  // 18 Dec 12:28, Auto clean / press / squat cycles both orders, both hands; sets 7 and 8: 1C then 5 squats with a pause at the bottom
+  Object.assign(TRUTH['kb_raw_12kg-auto-test_2026-12-18-12-28-02.csv'] = {}, { 1: [0, 6, 6, 6], 2: [0, 6, 6, 6], 3: [0, 6, 6, 6], 4: [0, 6, 6, 6], 5: [0, 6, 6, 6], 6: [0, 6, 6, 6], 7: [0, 0, 1, 5], 8: [0, 0, 1, 5], 9: [0, 5, 5, 5], 10: [0, 6, 6, 6] });
   // 16 Dec 11:39, third file (blind for the v2 model; set 8 cable caught, left out)
   Object.assign(TRUTH['kb_raw_12kg-auto-test_2026-12-16-11-39-58.csv'] = {}, { 1: [0, 10, 10, 10], 2: [0, 8, 8, 8], 3: [0, 7, 7, 7], 4: [0, 5, 5, 5], 5: [0, 0, 1, 10], 6: [0, 0, 1, 10], 7: [0, 10, 1, 0], 9: [0, 10, 1, 0] });
   // 16 Dec 11:08, Auto clean / squat / press, second file (set 9: order not kept, left out)
