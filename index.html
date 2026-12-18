@@ -1261,7 +1261,12 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
   // Tuned on those sets: the next session is the honest test.
   function complexMatch(s, L, plan, tmax = Infinity) {
     const z = heightTrace(s), t = s.t, gx = s.gx, cl = L.cleans.map(c => c.t), clk = L.cleans.map(c => c.k);
-    const exp = []; for (let r = 0; r < plan.rounds; r++) plan.steps.forEach(([m, n], si) => { for (let i = 0; i < n; i++) exp.push({ m, r, si, i }); });
+    // Rest before the plan is finished (18 Dec): the set is the rounds that were started, not the whole plan; otherwise the match fills the
+    // missing rounds with weak humps and dips (James, 18 Dec 13:56: plan x 4 rounds, Rest after one: 1 / 5 / 5 for 1 / 2 / 3). Cleans are
+    // counted reliably, so rounds started = cleans seen / cleans per round. Live (tmax set) the end is already left open.
+    const cpr = plan.steps.reduce((a, [mv, k]) => a + (mv === 'C' ? k : 0), 0);
+    const rounds = Number.isFinite(tmax) || !cpr ? plan.rounds : Math.max(1, Math.min(plan.rounds, Math.ceil(L.cleans.length / cpr)));
+    const exp = []; for (let r = 0; r < rounds; r++) plan.steps.forEach(([m, n], si) => { for (let i = 0; i < n; i++) exp.push({ m, r, si, i }); });
     const ev = L.cleans.map(c => ({ m: 'C', t: c.t, c: 1, x: c }))
       .concat((L.humps || []).map(h => ({ m: 'P', t: h.t, k: h.k, c: pressProb(s, z, h.k) * (h.gate ? 1 : 0.6) })))
       .concat(squatReps(s, Number.isFinite(tmax) ? tmax - SQUAT_AUTO_WAIT : tmax, L.presses.map(p => p.k), true).map(q => {
@@ -1284,7 +1289,7 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
       if (b === 3) { const e = ev[j - 1]; got[e.m].push({ e, x: exp[i - 1] }); lastMatched = Math.max(lastMatched, i - 1); i--; j--; }
       else if (b === 2) i--; else if (b === 1) j--; else break; }
     const per = plan.steps.reduce((a, [, k]) => a + k, 0), next = lastMatched + 1;
-    const progress = next >= m ? { done: true, round: plan.rounds, rounds: plan.rounds } :
+    const progress = next >= m ? { done: true, round: rounds, rounds, of: plan.rounds } :
       { done: false, round: exp[next].r + 1, rounds: plan.rounds, step: exp[next].si, move: exp[next].m, inStep: exp[next].i, of: plan.steps[exp[next].si][1] };
     const lcb = tt => lastCleanBefore(clk, gx, t, tt);
     return {
@@ -1415,9 +1420,9 @@ const autoCounts = s => { const m = setMeta[s]; if (m && m.auto) return { swings
   return s === autoLive.set ? { ...autoLive.n, final: false } : null; };
 function cxProgressText(set) {
   const m = setMeta[set], pr = (m && m.progress) || (set === autoLive.set ? autoLive.progress : null); if (!pr || !m || !m.plan) return '';
-  if (pr.done) { const ac = autoCounts(set), tt = cxTotals(m.plan), short = ac ? [['C', 'cleans', 'clean'], ['P', 'presses', 'press'], ['S', 'squats', 'squat']]
+  if (pr.done) { const ac = autoCounts(set), tt = cxTotals({ steps: m.plan.steps, rounds: pr.rounds }), short = ac ? [['C', 'cleans', 'clean'], ['P', 'presses', 'press'], ['S', 'squats', 'squat']]
       .filter(([k, key]) => (ac[key] || 0) < tt[k]).map(([k, key, one]) => { const d = tt[k] - (ac[key] || 0); return `${d} ${d > 1 ? key : one} short`; }) : [];
-    return `plan done (${pr.rounds} round${pr.rounds > 1 ? 's' : ''})` + (short.length ? ' · ' + short.join(', ') : ''); }
+    return (pr.of && pr.rounds < pr.of ? `stopped after ${pr.rounds} of ${pr.of} rounds` : `plan done (${pr.rounds} round${pr.rounds > 1 ? 's' : ''})`) + (short.length ? ' · ' + short.join(', ') : ''); }
   return `round ${pr.round} of ${pr.rounds} · next: ${CX_MOVES[pr.move].toLowerCase()} ${pr.inStep + 1} of ${pr.of}`;
 }
 const autoShort = s => { const m = setMeta[s]; return m && m.auto ? m.auto.swings.filter(r => r.short).length : 0; };   // short swings only
