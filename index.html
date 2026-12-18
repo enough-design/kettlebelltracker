@@ -412,6 +412,7 @@
   <button id="btnRest" disabled>Rest</button>
   <button id="btnStop" disabled>Stop</button>
 </div>
+<label class="sub" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="autoSet" style="width:auto"> Auto sets: lift the bell to start a set; put it down upright and leave it for 2 s to end the set</label>
 <div class="hint" id="hint"></div>
 
 <div class="viz" id="vizCard" style="display:none">
@@ -1932,7 +1933,51 @@ function onRaw(dv) {
   }
   if (rawStats.times.length > 200) rawStats.times.splice(0, rawStats.times.length - 200);
   if (updateCleanFast()) { vizCleanCount(); render(); }
+  for (let i = raw.length - cnt; i < raw.length; i++) autoSetFeed(raw[i]);
 }
+// ---- Auto sets (18 Dec): start a set when the bell is lifted, end it when it is put down ----
+// On the floor = upright (board x along gravity, either way up), 1 g within 0.04 and turning under 4 dps (a held bell is never that
+// still). A set ends after 2 s on the floor (like pressing Rest). From rest (after the bell has been on the floor), a set starts when the
+// bell tilts (upright < 0.8), turns about a level axis (> 100 dps; twisting the handle on the floor to change hands turns it about the
+// vertical only) or is jolted (> 1.35 g) for 0.2 s; the second before that is moved into the new set. A 'set' under 3 s is undone.
+// All 61 recorded files (tools/tests/autosettest.js, Start / Rest presses as truth, 279 sets): 277 found as one set, none missed; 2 split where
+// the bell was set down upright for 3-6 s mid-set; 2 extra (bell tipped on its side and stood up again); the floor-bang tests start no set.
+// The set ends a median 0.8 s before James pressed Rest.
+const AS = { STILL: 4, STILL_G: 0.04, UP: 0.95, END: 2.0, LIFT: 100, TILT: 0.8, JOLT: 1.35, ONSET: 0.2, BACK: 1.0, MIN_SET: 3.0, FLOOR_SEEN: 1.0 };
+let autoSetOn = false, autoSet = { still: null, onset: null, floorSeen: false, startedAt: 0 };
+try { autoSetOn = localStorage.getItem('kb_autoset') === '1'; } catch (e) {}
+function autoSetFeed(q) {
+  if (!autoSetOn || phase === 'idle') return;
+  const ax = q.ax / 1000, ay = q.ay / 1000, az = q.az / 1000, a = Math.hypot(ax, ay, az) || 1, up = Math.abs(ax) / a;
+  const gm = Math.hypot(q.gx, q.gy, q.gz), gyz = Math.hypot(q.gy, q.gz), t = q.t / 1000;
+  const floor = gm < AS.STILL && Math.abs(a - 1) < AS.STILL_G && up > AS.UP;
+  autoSet.still = floor ? (autoSet.still == null ? t : autoSet.still) : null;
+  if (phase === 'work') {
+    if (autoSet.still != null && t - autoSet.still >= AS.END) {
+      if (t - autoSet.startedAt < AS.MIN_SET + AS.END && autoSet.startedAt) { autoSetUndo(); return; }
+      setPhase('rest'); autoSet.floorSeen = true; autoSet.onset = null;
+    }
+    return;
+  }
+  if (autoSet.still != null && t - autoSet.still >= AS.FLOOR_SEEN) autoSet.floorSeen = true;
+  if (!autoSet.floorSeen) return;
+  const moving = gyz > AS.LIFT || up < AS.TILT || a > AS.JOLT;
+  autoSet.onset = moving ? (autoSet.onset == null ? t : autoSet.onset) : null;
+  if (autoSet.onset != null && t - autoSet.onset >= AS.ONSET) {
+    const from = (autoSet.onset - AS.BACK) * 1000; autoSet.floorSeen = false; autoSet.still = null; autoSet.onset = null;
+    setPhase('work'); autoSet.startedAt = t;
+    for (let i = raw.length - 1; i >= 0 && raw[i].t >= from; i--) Object.assign(raw[i], { phase: 'work', set: curSet, movement: moveOf(curSet), bell_kg: setMeta[curSet].kg != null ? setMeta[curSet].kg : '' });
+  }
+}
+function autoSetUndo() {   // a lift too short to be a set: back to rest, as if it had not started
+  const n = curSet; raw.forEach(r => { if (r.set === n) { r.set = n - 1; r.phase = 'rest'; } });
+  delete setMeta[n]; phases = phases.filter(p => p.set !== n); curSet = n - 1; phase = 'rest'; phaseStart = Date.now();
+  phases.push({ phase: 'rest', set: curSet, t0: Date.now(), t1: null }); autoSet.floorSeen = true; autoSet.onset = null; autoSet.startedAt = 0;
+  save(); updateButtons(); render();
+}
+$('autoSet').checked = autoSetOn;
+$('autoSet').addEventListener('change', () => { autoSetOn = $('autoSet').checked; try { localStorage.setItem('kb_autoset', autoSetOn ? '1' : '0'); } catch (e) {}
+  autoSet = { still: null, onset: null, floorSeen: phase !== 'work', startedAt: 0 }; if (autoSetOn && connected() && phase === 'idle') { setPhase('rest'); enableRaw(); } render(); });
 // Pressure packet (v5): u32 t0 (device millis), u8 count, then count x (u8 dtMs, i24 counts); Pa = counts / 40.96
 let baroMissing = null, baroBus = null;   // WHO_AM_I answer the Nano sends when it cannot find the barometer (packet with n = 0)
 function onBaro(dv) {
