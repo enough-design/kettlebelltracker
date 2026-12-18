@@ -1405,7 +1405,8 @@ function updateCleanFast() {
     if (Math.abs(nx) / 50 < CF.NX || rot / 50 < CF.ROT) continue;
     if (tilt(k + 15, k + 30) >= CF.AFTER) continue;
     if (cleanFast.dir && Math.sign(nx) !== cleanFast.dir) {   // twists the other way to the last clean: a put-down, unless the hand changed
-      if (tilt(k - 50, k - 25) <= CF.SWITCH) continue;          // a put-down starts racked (0.46-0.55); a clean on the other hand starts hanging (0.98)
+      if (tilt(k - 35, k - 15) <= CF.SWITCH) continue;   // in the 0.3-0.7 s before the burst a put-down is still racked (15 Nov 16:05 set 5: 0.47-0.69),
+      // a clean on the other hand is hanging (0.93-1.00). Was 0.5-1.0 s before: a quick swap (18 Dec 16:14 set 2) had not reached the hang yet (0.80).
       cleanFast.dir = Math.sign(nx);
     }
     if (!cleanFast.dir) cleanFast.dir = Math.sign(nx);
