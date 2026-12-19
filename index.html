@@ -1203,7 +1203,7 @@ const SQUAT_MIN_DEPTH = 0.52, SQUAT_PRESS_GAP = 1.6, SQUAT_AUTO_WAIT = 1.5;
 // bell turns 55-96 deg/s through it (39 press dips: 12 Dec 15:40 sets 3 and 4, 4 Dec press sets). Through a squat the bell stays racked:
 // 4-46 deg/s (147 squats from 26 sets). James: 'there is more movement in the bell with a press'.
 const SQUAT_MAX_TURN = 50;
-const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5, SQUAT_LAG = 0.5;
+const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5, SQUAT_LAG = 0.5;
   // presses (15 Dec, for Auto): top indices of the set's presses. A squat's high points are then looked for only between the rack after
   // the press before it and the rack before the press after it, not at the press tops (which made a squat next to a press read too deep
   // and too twisty: Squat mode counted 2 of 10 squats in an S, P alternating set).
@@ -1211,7 +1211,9 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
     const n = s.ax.length; if (n < 4 * FS) return [];
     const z = heightTrace(s), t = s.t, neg = Array.from(z, v => -v);
     const bursts = findPeaks(Array.from(s.gm), { height: SQUAT_TWIST, distance: 20 }).idx.map(k => t[k]);
-    if (!bursts.length) return [];
+    // no clean-sized burst (19 Dec: a two-hand clean into a goblet squat turns the bell only 150-200 deg/s): start from the lift, the
+    // first time the bell turns faster than SQUAT_LIFT
+    if (!bursts.length) { const k0 = s.gm.findIndex(v => v > SQUAT_LIFT); if (k0 < 0) return []; bursts.push(t[k0]); }
     return findPeaks(neg, { prominence: SQUAT_PROM, distance: 40 }).idx
       .filter(k => t[k] <= tmax && t[k] > bursts[0] + 1.0 && !bursts.some(b => t[k] - b > -SQUAT_BEFORE && t[k] - b < SQUAT_AFTER))
       .map(k => { let lo = Math.max(0, k - 2 * FS), hi = Math.min(n, k + 2 * FS), loP = false, hiP = false;
@@ -1236,6 +1238,12 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_BEFORE = 1.2, SQUAT_AFTER = 1.5
           return { k, t: t[k], depth: Math.min(hL, hR) - z[k], turn: iR > iL ? rot / (t[iR] - t[iL]) : 0, between: true }; }
         let rot = 0; for (let j = li; j < ri; j++) rot += s.gm[j] * (t[j + 1] - t[j]);
         return { k, t: t[k], depth: Math.min(z[li], z[ri]) - z[k], turn: ri > li ? rot / (t[ri] - t[li]) : 0 }; })
+      // a dip where the bell rests on the floor (still, upright, 1 g for 0.3 s within 1 s of the bottom) is a put-down, not a squat (19 Dec:
+      // two-hand dead cleans, the bell put on the floor for each rep, read as squats once squats no longer needed a clean burst)
+      .filter(r => { const k = r.k, a = Math.max(0, k - FS), b = Math.min(n, k + FS); let run = 0;
+        for (let j = a; j < b; j++) { const g = Math.hypot(s.ax[j], s.ay[j], s.az[j]) || 1;
+          if (s.gm[j] < 4 && Math.abs(g - 1) < 0.04 && Math.abs(s.ax[j]) / g > 0.95) { if (++run >= 0.3 * FS) return false; } else run = 0; }
+        return true; })
       .filter(r => all || r.depth >= SQUAT_MIN_DEPTH       // a full squat (12 Dec): shallower dips are adjustments, half squats, knee bends
         && r.turn < SQUAT_MAX_TURN);                 // and the bell steady: the rack between two presses reads as a deep dip, but turns more
   }
