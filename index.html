@@ -1190,28 +1190,31 @@ const OHP = (() => {
   }
   // ---- Two-hand clean (19 Dec 2026) ----
   // Both hands on the horns, the bell pulled from the hang (or the floor: a dead clean) to a goblet hold at the chest. No flip: the bell
-  // turns 108-255 deg/s, a one-hand clean's flip 300 or more. The drive (|a| > 1.4 g within 0.6 s before) lifts the bell into a short
-  // float (|a| < 0.3 g), then it is caught and held: the height trace 0.8-1.5 s after the float sits 0.35 m or more above 1 s before it,
-  // the bell upright (|ax| / |a| > 0.9 over 0.5-1.5 s after) and no second float in 0.4-1.4 s after (a swing floats again every
-  // 0.8-0.9 s, 0.03-0.16 g). 19 Dec 21:46 (20 kg): 3 two-hand cleans into goblet squats and 5 dead cleans found, none in 21 two-hand swings
-  // (0.59-1.24 m rise in the cleans). Nor a float in the 0.4-1.4 s before (BEFORE): the bell comes from the hang or the floor (lowest
-  // |a| 0.95-0.98 g); the end of a swing set caught at the chest, or a hard put-down, floats just before (0.17-0.77 g: 5 false ones in 325 older sets).
-  const HC2 = { DRIVE: 1.4, FLOAT: 0.3, GYRO: 300, RISE: 0.35, UP: 0.9, BEFORE: 0.85 };
+  // turns 85-268 deg/s, a one-hand clean's flip 300 or more. A float (|a| < 0.3 g) counts as a two-hand clean when:
+  //   the drive before it is hard (|a| > 1.4 g within 0.6 s) and the bell was upright just before (|ax| / |a| > 0.85 over 1.0-0.4 s before:
+  //   hanging or on the floor; in a one-hand rack it is tilted, 0.4-0.5);
+  //   it is caught and held: the height trace 0.8-1.5 s after sits 0.5 m or more above 1 s before (two-hand cleans 0.59-1.38 m; the end
+  //   of swing sets 0.36-0.38) and the bell is upright over 0.5-1.5 s after (> 0.88);
+  //   no swing floats near it: no other float (|a| < 0.45 g) within 0.4-1.7 s either side, except a drop (the bell lowered from the chest falls
+  //   almost weightless at 12 kg: no drive behind it, |a| < 1.3 g within 1 s before, and the height trace falls 0.2 m in the 0.5 s after).
+  // 19 Dec 21:46 (20 kg) and 22:40 (12 kg): all 33 two-hand cleans (hang, dead, into goblet squats); none in the 325 earlier sets nor in
+  // the two-hand swings into goblet squats.
+  const HC2 = { DRIVE: 1.4, FLOAT: 0.3, NEAR_FLOAT: 0.45, GYRO: 300, RISE: 0.5, UP: 0.88, UP_BEFORE: 0.85, DROP_DRIVE: 1.3, DROP_FALL: 0.2 };
   function twoHandCleans(s, z, tmax = Infinity) {
     const n = s.ax.length, t = s.t, out = []; if (n < 3 * FS) return out;
-    const A = i => Math.hypot(s.ax[i], s.ay[i], s.az[i]);
-    for (let j = FS; j < n - 1.5 * FS; j++) {
-      if (A(j) >= HC2.FLOAT) continue;
-      let drive = 0, gmax = 0, held = 0, refloat = Infinity, after = 0, prev = Infinity;
-      for (let q = Math.max(0, j - 1.4 * FS); q < j - 0.4 * FS; q++) prev = Math.min(prev, A(q));
-      for (let q = Math.max(0, j - 0.6 * FS); q < j; q++) drive = Math.max(drive, A(q));
-      for (let q = Math.max(0, j - 0.6 * FS); q < Math.min(n, j + 0.6 * FS); q++) gmax = Math.max(gmax, s.gm[q]);
-      for (let q = j + 0.5 * FS; q < j + 1.5 * FS; q++) held += Math.abs(s.ax[q]) / (A(q) || 1);
-      for (let q = j + 0.4 * FS; q < j + 1.4 * FS; q++) refloat = Math.min(refloat, A(q));
-      for (let q = j + 0.8 * FS; q < j + 1.5 * FS; q++) after += z[q];
-      after /= 0.7 * FS; held /= FS;
-      const k = j; j += 0.8 * FS - 1;   // one candidate per float
-      if (drive > HC2.DRIVE && gmax < HC2.GYRO && after - z[Math.max(0, k - FS)] > HC2.RISE && held > HC2.UP && refloat > HC2.FLOAT && prev > HC2.BEFORE && t[k] <= tmax) out.push({ k, t: t[k] });
+    const A = new Float64Array(n), U = new Float64Array(n);
+    for (let i = 0; i < n; i++) { A[i] = Math.hypot(s.ax[i], s.ay[i], s.az[i]); U[i] = Math.abs(s.ax[i]) / (A[i] || 1); }
+    const mx = (arr, a, b) => { let v = -Infinity; for (let q = Math.max(0, Math.round(a)); q < Math.min(n, Math.round(b)); q++) v = Math.max(v, arr[q]); return v; };
+    const avg = (arr, a, b) => { let v = 0, c = 0; for (let q = Math.max(0, Math.round(a)); q < Math.min(n, Math.round(b)); q++) { v += arr[q]; c++; } return c ? v / c : 0; };
+    const fl = []; for (let j = FS; j < n - 1; j++) if (A[j] < HC2.NEAR_FLOAT) { let m = j; for (let q = j; q < Math.min(n, j + 0.8 * FS); q++) if (A[q] < A[m]) m = q; fl.push(m); j += 0.8 * FS - 1; }
+    const drop = k => mx(A, k - FS, k) < HC2.DROP_DRIVE && z[Math.min(n - 1, k + 0.5 * FS)] - z[k] < -HC2.DROP_FALL;
+    for (const j of fl) {
+      if (A[j] >= HC2.FLOAT || j > n - 1.5 * FS || t[j] > tmax) continue;
+      if (mx(A, j - 0.6 * FS, j) <= HC2.DRIVE || mx(s.gm, j - 0.6 * FS, j + 0.6 * FS) >= HC2.GYRO) continue;
+      if (avg(z, j + 0.8 * FS, j + 1.5 * FS) - z[Math.max(0, j - FS)] <= HC2.RISE) continue;
+      if (avg(U, j + 0.5 * FS, j + 1.5 * FS) <= HC2.UP || avg(U, j - FS, j - 0.4 * FS) <= HC2.UP_BEFORE) continue;
+      if (fl.some(k => Math.abs(k - j) >= 0.4 * FS && Math.abs(k - j) <= 1.7 * FS && !drop(k))) continue;
+      out.push({ k: j, t: t[j] });
     }
     return out;
   }
@@ -1242,8 +1245,11 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
     // no clean-sized burst (19 Dec: a two-hand clean into a goblet squat turns the bell only 150-200 deg/s): start from the lift, the
     // first time the bell turns faster than SQUAT_LIFT
     if (!bursts.length) { const k0 = s.gm.findIndex(v => v > SQUAT_LIFT); if (k0 < 0) return []; bursts.push(t[k0]); }
+    // two-hand cleans (19 Dec): the dip down to the hang or the floor before each one is not a squat (12 kg dead and hang cleans: 119-131 cm
+    // deep, 0.6-1.3 s before the next clean)
+    const c2 = twoHandCleans(s, z).map(c => c.t);
     return findPeaks(neg, { prominence: SQUAT_PROM, distance: 40 }).idx
-      .filter(k => t[k] <= tmax && t[k] > bursts[0] + 1.0 && !bursts.some(b => t[k] - b > -SQUAT_BEFORE && t[k] - b < SQUAT_AFTER))
+      .filter(k => t[k] <= tmax && t[k] > bursts[0] + 1.0 && !bursts.some(b => t[k] - b > -SQUAT_BEFORE && t[k] - b < SQUAT_AFTER) && !c2.some(c => Math.abs(t[k] - c) < 1.5))
       .map(k => { let lo = Math.max(0, k - 2 * FS), hi = Math.min(n, k + 2 * FS), loP = false, hiP = false;
         if (presses) {
           const pb = presses.filter(p => p < k).pop(), pa = presses.find(p => p > k);
