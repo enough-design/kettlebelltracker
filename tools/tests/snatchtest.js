@@ -19,4 +19,13 @@ cxPlan={steps:[['W',5],['N',5],['C',5]],rounds:1};$('move').value='complex';setP
 const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,lab:$('repsShort').textContent.split(' · ')[0],hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:[live.swings,live.snatches,live.cleans].join(' / ')};},work);
 const g=r.card==='5 / 5 / 5'&&r.lab==='swings / snatches / cleans'&&r.hands===(S<4?'RRRRR':'LLLLL')&&r.live==='5 / 5 / 5'; n++; ok+=g;
 console.log(`${g?'ok  ':'MISS'} 16:24 set ${S}: card "${r.card}" ${r.lab} | snatch hands ${r.hands} | live ${r.live}`);}
+// 21 Dec 16:45 (20 kg, right, plan '5 snatches'): set 3 with a pause in the rack between snatches, sets 2 and 4 without. Set 1 (rack pause,
+// James lost count, 'maybe 5'; 6 flips, the first without a snatch rise) left out until confirmed.
+const R3=parse('data/raw/kb_raw_20kg-snatch_2026-12-21-16-45-22.csv');
+for(const S of [2,3,4]){const work=R3.filter(r=>r.set===S&&r.phase==='work');
+const r=await page.evaluate((work)=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,snatches:0,presses:0,squats:0,goblets:0}};
+cxPlan={steps:[['N',5]],rounds:1};$('move').value='complex';setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
+const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.snatches};},work);
+const g=r.card==='5'&&r.hands==='RRRRR'&&r.live===5; n++; ok+=g;
+console.log(`${g?'ok  ':'MISS'} 20 kg 16:45 set ${S}: card "${r.card}" | hands ${r.hands} | live ${r.live}`);}
 console.log(`${ok}/${n} snatch sets right`+(errs.length?' PAGE ERRORS '+errs:''));await b.close();})();
