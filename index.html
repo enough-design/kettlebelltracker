@@ -1350,7 +1350,10 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
     const ev = L.cleans.map(flip)
       .concat(snOnly.map(x => ({ m: 'N', t: x.t, k: x.k, c: 1, x }))).concat(c2.map(c => ({ m: 'H', t: c.t, c: 1, x: c })))
       .concat(plan.steps.some(([x]) => x === 'W') ? (L.swings || []).map(w => ({ m: 'W', t: w.t, k: w.k, c: 0.95, x: w })) : [])
-      .concat((L.humps || []).map(h => ({ m: 'P', t: h.t, k: h.k, c: pressProb(s, z, h.k) * (h.gate ? 1 : 0.6) })))
+      // with a snatch step, a rise within 1.7 s after a flip is the top of that snatch (or clean), not a press (21 Dec 17:32, snatch into
+      // press: the snatch tops were matched as the presses). Not without a snatch step: a quick press can come within 1.7 s of a clean, and
+      // clean tops are already kept out of the presses (18 Dec 12:28 set 3 lost a press and a squat when applied to every plan)
+      .concat((L.humps || []).map(h => ({ m: 'P', t: h.t, k: h.k, c: hasN && (L.cleans.some(f => h.t - f.t >= 0 && h.t - f.t <= 1.7) || sn.some(x => Math.abs(h.t - x.t) < 0.3)) ? 0.02 : pressProb(s, z, h.k) * (h.gate ? 1 : 0.6) })))
       .concat(squatReps(s, Number.isFinite(tmax) ? tmax - SQUAT_AUTO_WAIT : tmax, L.presses.map(p => p.k), true).map(q => {
         const auto = L.squats.some(x => Math.abs(x.t - q.t) < 0.05);
         const c = auto ? 0.95 : cl.some(c0 => (c0 - q.t >= 0 && c0 - q.t < 1.5) || (q.t - c0 >= 0 && q.t - c0 < 1.0)) ? 0.02

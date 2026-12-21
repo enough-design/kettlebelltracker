@@ -47,4 +47,15 @@ cxPlan={steps:[['C',1],['N',1],['C',1],['N',1],['C',1],['N',1]],rounds:1};$('mov
 const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.cleans+' / '+live.snatches};},work);
 const g=r.card==='3 / 3'&&r.hands==='RRR'&&r.live==='3 / 3'; n++; ok+=g;
 console.log(`${g?'ok  ':'MISS'} 20 kg 17:11 set ${S}: card "${r.card}" | snatch hands ${r.hands} | live ${r.live}`);}
+// 21 Dec 17:32 (20 kg, right): snatch into press x 3 (one-rep steps snatch, press, ...), 2 sets. The presses must be the rises after the
+// snatch tops (set 1 about 14.7, 22.5, 32.0 s; set 2 20.5, 28.7, 38.2 s), not the snatch tops (about 1.2 s after each flip).
+const R6=parse('data/raw/kb_raw_20kg-clean-and-snatch_2026-12-21-17-32-24.csv');
+for(const S of [1,2]){const work=R6.filter(r=>r.set===S&&r.phase==='work');
+const r=await page.evaluate((work)=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,snatches:0,presses:0,squats:0,goblets:0}};
+cxPlan={steps:[['N',1],['P',1],['N',1],['P',1],['N',1],['P',1]],rounds:1};$('move').value='complex';setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
+const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;
+const gap=a.presses.map(p=>Math.min(...a.snatches.map(x=>p.t-x.t).filter(d=>d>0))/1000);
+return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.snatches+' / '+live.presses,gap};},work);
+const g=r.card==='3 / 3'&&r.hands==='RRR'&&r.live==='3 / 3'&&r.gap.every(d=>d>2.5); n++; ok+=g;
+console.log(`${g?'ok  ':'MISS'} 20 kg 17:32 set ${S}: card "${r.card}" | snatch hands ${r.hands} | live ${r.live} | press after its snatch ${r.gap.map(d=>d.toFixed(1)).join(', ')} s`);}
 console.log(`${ok}/${n} snatch sets right`+(errs.length?' PAGE ERRORS '+errs:''));await b.close();})();
