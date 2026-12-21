@@ -5,10 +5,18 @@ function parse(f){const [h,...L]=fs.readFileSync(f,'utf8').trim().split('\n');co
 // Snatches (21 Dec 15:43, 12 kg): sets 1-4 right x 5, sets 5-6 left x 5. Complex plan '5 snatches' must count 5 with the right hand,
 // live and at Rest. Auto does not count snatches (they show as cleans).
 const R=parse(f); let ok=0,n=0;
+const R2=parse('data/raw/kb_raw_12kg-snatch_2026-12-21-16-24-17.csv');
 for(const S of [1,2,3,4,5,6]) for(const [mode,steps] of [['complex',[['N',5]]]]){const work=R.filter(r=>r.set===S&&r.phase==='work');
 const r=await page.evaluate(({work,mode,steps})=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,snatches:0,presses:0,squats:0,goblets:0}};
 if(steps)cxPlan={steps,rounds:1};$('move').value=mode;setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
 const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,note:$('repsShort').textContent.slice(0,70),hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:`${live.snatches}/${live.cleans}`};},{work,mode,steps});
 const g=r.card==='5'&&r.hands===(S<5?'RRRRR':'LLLLL')&&r.live.startsWith('5/'); n++; ok+=g;
 console.log(`${g?'ok  ':'MISS'} set ${S} ${mode}: card "${r.card}" ${r.note} | hands ${r.hands} | live snatches/cleans ${r.live}`);}
+// 21 Dec 16:24: plan 5 one-hand swings, 5 snatches, 5 cleans; sets 1-3 right, 4-6 left (set 6: 10 swings done, the plan's 5 counted)
+for(const S of [1,2,3,4,5,6]){const work=R2.filter(r=>r.set===S&&r.phase==='work');
+const r=await page.evaluate((work)=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,snatches:0,presses:0,squats:0,goblets:0}};
+cxPlan={steps:[['W',5],['N',5],['C',5]],rounds:1};$('move').value='complex';setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
+const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,lab:$('repsShort').textContent.split(' · ')[0],hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:[live.swings,live.snatches,live.cleans].join(' / ')};},work);
+const g=r.card==='5 / 5 / 5'&&r.lab==='swings / snatches / cleans'&&r.hands===(S<4?'RRRRR':'LLLLL')&&r.live==='5 / 5 / 5'; n++; ok+=g;
+console.log(`${g?'ok  ':'MISS'} 16:24 set ${S}: card "${r.card}" ${r.lab} | snatch hands ${r.hands} | live ${r.live}`);}
 console.log(`${ok}/${n} snatch sets right`+(errs.length?' PAGE ERRORS '+errs:''));await b.close();})();

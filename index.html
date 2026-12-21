@@ -1338,12 +1338,16 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
     const sn = L.snatches || [];
     // goblet squats (G) are matched to the same dips as squats (mt 'S'); swings (W) to Auto's swings
     const exp = []; for (let r = 0; r < rounds; r++) plan.steps.forEach(([m, n], si) => { for (let i = 0; i < n; i++) exp.push({ m, mt: m === 'G' ? 'S' : m, r, si, i }); });
-    // snatches (21 Dec): with a snatch step, every flip is a snatch when the plan has no one-hand clean; with both, the snatch candidates
-    // (big rise, upright at the top) are snatches and the other flips cleans
-    const hasN = plan.steps.some(([x]) => x === 'N'), hasC = plan.steps.some(([x]) => x === 'C');
-    const isSn = c => hasN && (!hasC || sn.some(x => x.t - c.t >= -0.3 && x.t - c.t < 1.6));
+    // Flips (21 Dec): a one-hand flip can be a clean, a snatch, or (left hand, first of a run) a one-hand swing, so with snatch or swing steps
+    // each flip is one event with a confidence for each (cs) and the plan's order decides. A flip with a snatch candidate on it (big rise,
+    // upright at the top) is most likely a snatch; without, a clean. 21 Dec 16:24 (5 swings, 5 snatches, 5 cleans x 6 sets): the last clean
+    // of set 6 rose like a snatch and the first left-hand swing of set 5 read as a flip.
+    const hasN = plan.steps.some(([x]) => x === 'N'), hasC = plan.steps.some(([x]) => x === 'C'), hasW = plan.steps.some(([x]) => x === 'W');
+    const candOn = c => sn.some(x => x.t - c.t >= -0.3 && x.t - c.t < 1.6);
     const snOnly = hasN ? sn.filter(x => !L.cleans.some(c => x.t - c.t >= -0.3 && x.t - c.t < 1.6)) : [];   // snatches the clean finder missed
-    const ev = L.cleans.map(c => isSn(c) ? { m: 'N', t: c.t, c: 1, x: { k: c.k, t: c.t, nx: c.nx } } : { m: 'C', t: c.t, c: 1, x: c })
+    const flip = c => { const cs = { C: !hasN ? 1 : candOn(c) ? 0.3 : 1, N: !hasN ? 0 : !hasC || candOn(c) ? 1 : 0.3, W: hasW ? 0.4 : 0 };
+      return { m: 'F', t: c.t, k: c.k, cs, c: Math.max(cs.C, cs.N, cs.W), x: c }; };
+    const ev = L.cleans.map(flip)
       .concat(snOnly.map(x => ({ m: 'N', t: x.t, k: x.k, c: 1, x }))).concat(c2.map(c => ({ m: 'H', t: c.t, c: 1, x: c })))
       .concat(plan.steps.some(([x]) => x === 'W') ? (L.swings || []).map(w => ({ m: 'W', t: w.t, k: w.k, c: 0.95, x: w })) : [])
       .concat((L.humps || []).map(h => ({ m: 'P', t: h.t, k: h.k, c: pressProb(s, z, h.k) * (h.gate ? 1 : 0.6) })))
@@ -1353,12 +1357,13 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
           : q.depth >= 0.40 && q.turn < 40 ? 0.7 : q.depth >= 0.30 && q.turn < 50 ? 0.4 : 0.05;
         return { m: 'S', t: q.t, k: q.k, c, depth: q.depth };
       })).filter(e => e.t <= tmax).sort((a, b) => a.t - b.t);
+    const cm = (e, x) => e.cs ? e.cs[x.mt] || 0 : e.m === x.mt ? e.c : 0;   // confidence of event e as planned rep x
     const n = ev.length, m = exp.length, W = n + 1, D = new Float64Array((m + 1) * W).fill(1e9), B = new Int8Array((m + 1) * W);
     D[0] = 0;
     for (let i = 0; i <= m; i++) for (let j = 0; j <= n; j++) { const v = D[i * W + j]; if (v >= 1e9) continue;
       if (j < n && v + ev[j].c < D[i * W + j + 1]) { D[i * W + j + 1] = v + ev[j].c; B[i * W + j + 1] = 1; }          // candidate not matched
       if (i < m && v + 1 < D[(i + 1) * W + j]) { D[(i + 1) * W + j] = v + 1; B[(i + 1) * W + j] = 2; }                     // planned rep missed
-      if (i < m && j < n && ev[j].m === exp[i].mt && v + 1 - ev[j].c < D[(i + 1) * W + j + 1]) { D[(i + 1) * W + j + 1] = v + 1 - ev[j].c; B[(i + 1) * W + j + 1] = 3; }
+      if (i < m && j < n && cm(ev[j], exp[i]) > 0 && v + 1 - cm(ev[j], exp[i]) < D[(i + 1) * W + j + 1]) { D[(i + 1) * W + j + 1] = v + 1 - cm(ev[j], exp[i]); B[(i + 1) * W + j + 1] = 3; }
     }
     // live: planned reps after the last thing seen are not missed yet: end at the best i for the full event list
     let iEnd = m; if (Number.isFinite(tmax)) { let best = 1e9; for (let i = 0; i <= m; i++) { const v = D[i * W + n] + (m - i) * 0; if (v < best - 1e-9) { best = v; iEnd = i; } } }
@@ -1376,8 +1381,8 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
       presses: got.P.map(g => ({ k: g.e.k, t: g.e.t, rise: rise(z, [g.e.k])[0], short: null, cnx: lcb(g.e.t), twist: pressTwist(s, z, g.e.k).twist, step: g.x.si + 1, round: g.x.r + 1 })).sort((a, b) => a.t - b.t),
       squats: got.S.map(g => ({ k: g.e.k, t: g.e.t, depth: g.e.depth, cnx: lcb(g.e.t), step: g.x.si + 1, round: g.x.r + 1 })).sort((a, b) => a.t - b.t),
       goblets: got.G.map(g => ({ k: g.e.k, t: g.e.t, depth: g.e.depth, step: g.x.si + 1, round: g.x.r + 1 })).sort((a, b) => a.t - b.t),
-      swings: got.W.map(g => g.e.x).sort((a, b) => a.t - b.t),
-      snatches: got.N.map(g => g.e.x).sort((a, b) => a.t - b.t),
+      swings: got.W.map(g => g.e.m === 'F' ? { k: g.e.k, t: g.e.t, depth: null, apk: null, short: false } : g.e.x).sort((a, b) => a.t - b.t),
+      snatches: got.N.map(g => ({ k: g.e.x.k, t: g.e.x.t, nx: g.e.x.nx })).sort((a, b) => a.t - b.t),
       progress
     };
   }
@@ -1508,7 +1513,7 @@ const autoCounts = s => { const m = setMeta[s]; if (m && m.auto) return { swings
 const cxCols = set => { const pl = (setMeta[set] && setMeta[set].plan) || cxPlan, has = m => pl.steps.some(([x]) => x === m);
   // plans of cleans, presses and squats only keep the three columns as before; other plans (21 Dec) show the movements they have
   if (!['H', 'W', 'N', 'G'].some(has)) return [['cleans', 'cleans'], ['presses', 'presses'], ['squats', 'squats']];
-  return CX_ORDER.filter(([k]) => has(k)).map(([, key, , many]) => [key, many]); };
+  return [...new Set(pl.steps.map(([x]) => x))].map(x => CX_ORDER.find(([k]) => k === x)).map(([, key, , many]) => [key, many]); };   // in the plan's order
 function cxProgressText(set) {
   const m = setMeta[set], pr = (m && m.progress) || (set === autoLive.set ? autoLive.progress : null); if (!pr || !m || !m.plan) return '';
   if (pr.done) { const ac = autoCounts(set), tt = cxTotals({ steps: m.plan.steps, rounds: pr.rounds }), short = ac ? CX_ORDER
