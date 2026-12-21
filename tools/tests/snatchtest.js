@@ -29,4 +29,12 @@ cxPlan={steps:[['N',NS]],rounds:1};$('move').value='complex';setPhase('work');fo
 const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.snatches};},{work,NS});
 const g=r.card===String(NS)&&r.hands==='R'.repeat(NS)&&r.live===NS; n++; ok+=g;
 console.log(`${g?'ok  ':'MISS'} 20 kg 16:45 set ${S}: card "${r.card}" | hands ${r.hands} | live ${r.live}`);}
+// 21 Dec 17:01 (20 kg, right): plan 5 cleans, 5 snatches x 3 sets (no rack pause noted)
+const R4=parse('data/raw/kb_raw_20kg-clean-and-snatch_2026-12-21-17-01-05.csv');
+for(const S of [1,2,3]){const work=R4.filter(r=>r.set===S&&r.phase==='work');
+const r=await page.evaluate((work)=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,snatches:0,presses:0,squats:0,goblets:0}};
+cxPlan={steps:[['C',5],['N',5]],rounds:1};$('move').value='complex';setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
+const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.cleans+' / '+live.snatches};},work);
+const g=r.card==='5 / 5'&&r.hands==='RRRRR'&&r.live==='5 / 5'; n++; ok+=g;
+console.log(`${g?'ok  ':'MISS'} 20 kg 17:01 set ${S}: card "${r.card}" | snatch hands ${r.hands} | live ${r.live}`);}
 console.log(`${ok}/${n} snatch sets right`+(errs.length?' PAGE ERRORS '+errs:''));await b.close();})();
