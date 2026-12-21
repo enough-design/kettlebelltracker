@@ -1166,7 +1166,11 @@ const OHP = (() => {
       const before = ct.filter(c => c < h.t);
       h.feat = feat; h.press = feat && before.length > 0 && before[before.length - 1] > lastSwing;
       if (h.press && squatLike(s, z, h.k)) { h.press = false; h.squat = true; h.swingLike = false; }   // a racked squat, not a press or a swing (squats are counted from the dips, below)
-      if (h.swingLike && ct.some(c => h.t - c >= 0 && h.t - c < CLEAN_TOP_SWING)) h.swingLike = false;   // the top of a clean, already counted as a clean (16 Dec: 1.03-1.08 s after slower cleans read as swings; was CLEAN_GUARD 1.0)
+      if (h.swingLike && ct.some(c => h.t - c >= 0 && h.t - c < CLEAN_TOP_SWING)) h.swingLike = false;
+      // the catch into a goblet hold at the end of a swing run (21 Dec): after the top the bell stays up (the height trace 0.5-1.2 s after
+      // the top no more than 0.25 m below it) and turns slowly (under 100 deg/s); after a swing's top the bell is 0.6 m down within 0.5 s
+      if (h.swingLike) { let zz = 0, gg = 0, c = 0; for (let q = h.k + 0.5 * FS; q < Math.min(n, h.k + 1.2 * FS); q++) { zz += z[q]; gg += g[q]; c++; }
+        if (c && zz / c > z[h.k] - 0.25 && gg / c < 100) h.swingLike = false; }   // the top of a clean, already counted as a clean (16 Dec: 1.03-1.08 s after slower cleans read as swings; was CLEAN_GUARD 1.0)
       if (!h.press && h.swingLike) lastSwing = h.t;
       if (h.press) lastPress = h.t;
     });
@@ -1271,15 +1275,23 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
         if (virt) { let rot = 0; for (let j = iL; j < iR; j++) rot += s.gm[j] * (t[j + 1] - t[j]);
           return { k, t: t[k], depth: Math.min(hL, hR) - z[k], turn: iR > iL ? rot / (t[iR] - t[iL]) : 0, between: true }; }
         let rot = 0; for (let j = li; j < ri; j++) rot += s.gm[j] * (t[j + 1] - t[j]);
-        return { k, t: t[k], depth: Math.min(z[li], z[ri]) - z[k], turn: ri > li ? rot / (t[ri] - t[li]) : 0 }; })
+        return { k, t: t[k], depth: Math.min(z[li], z[ri]) - z[k], turn: ri > li ? rot / (t[ri] - t[li]) : 0, asym: z[li] - z[ri] }; })
       // a dip where the bell rests on the floor (still, upright, 1 g for 0.3 s within 1 s of the bottom) is a put-down, not a squat (19 Dec:
       // two-hand dead cleans, the bell put on the floor for each rep, read as squats once squats no longer needed a clean burst)
       .filter(r => { const k = r.k, a = Math.max(0, k - FS), b = Math.min(n, k + FS); let run = 0;
         for (let j = a; j < b; j++) { const g = Math.hypot(s.ax[j], s.ay[j], s.az[j]) || 1;
           if (s.gm[j] < 4 && Math.abs(g - 1) < 0.04 && Math.abs(s.ax[j]) / g > 0.95) { if (++run >= 0.3 * FS) return false; } else run = 0; }
         return true; })
-      .filter(r => all || r.depth >= SQUAT_MIN_DEPTH       // a full squat (12 Dec): shallower dips are adjustments, half squats, knee bends
+      .filter((r, i, R) => all || (r.depth >= SQUAT_MIN_DEPTH || firstAfterCatch(r, i, R))   // a full squat (12 Dec): shallower dips are adjustments, half squats, knee bends
         && r.turn < SQUAT_MAX_TURN);                 // and the bell steady: the rack between two presses reads as a deep dip, but turns more
+    // The first goblet squat after swings caught into the goblet hold (21 Dec): the catch lifts the bell about 1.5 m and the height trace
+    // overshoots, so the stand-up side reads 0.3-0.6 m below the catch side and the squat measures 43-56 cm (later squats 65-86). The first
+    // dip within 4 s after the last swing-sized burst, with the catch side 0.3 m or more above the other, counts from 0.40 m.
+    function firstAfterCatch(r, i, R) {
+      if (!(r.asym > 0.3 && r.depth >= 0.40)) return false;
+      const b = bursts.filter(x => x < r.t).pop(); if (b == null || r.t - b > 4) return false;
+      return !R.slice(0, i).some(q => q.t > b && q.depth >= 0.40);
+    }
   }
   const squatLiveReps = s => s.ax.length ? squatReps(s, s.t[s.ax.length - 1] - SQUAT_LAG) : [];
   // A press only the live count saw (15 Dec): check it again on the whole set (its top = the highest point of the trace within 0.6 s);
