@@ -37,4 +37,14 @@ cxPlan={steps:[['C',5],['N',5]],rounds:1};$('move').value='complex';setPhase('wo
 const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.cleans+' / '+live.snatches};},work);
 const g=r.card==='5 / 5'&&r.hands==='RRRRR'&&r.live==='5 / 5'; n++; ok+=g;
 console.log(`${g?'ok  ':'MISS'} 20 kg 17:01 set ${S}: card "${r.card}" | snatch hands ${r.hands} | live ${r.live}`);}
+// 21 Dec 17:11 (20 kg, right): plan clean, snatch alternating x 3 (as six one-rep steps). Set 3: James may have lost count; the page sees
+// clean, snatch, clean, snatch, clean (flip speeds fit), left out until confirmed. Only 6 of 11 snatches pass the snatch rise rule here;
+// the plan's order places the rest.
+const R5=parse('data/raw/kb_raw_20kg-clean-and-snatch_2026-12-21-17-11-36.csv');
+for(const S of [1,2,4]){const work=R5.filter(r=>r.set===S&&r.phase==='work');
+const r=await page.evaluate((work)=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,snatches:0,presses:0,squats:0,goblets:0}};
+cxPlan={steps:[['C',1],['N',1],['C',1],['N',1],['C',1],['N',1]],rounds:1};$('move').value='complex';setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
+const live={...autoLive.n};setPhase('rest');render();const a=setMeta[curSet].auto;return {card:$('repsInSet').textContent,hands:(a.snatches||[]).map(x=>x.hand[0]).join(''),live:live.cleans+' / '+live.snatches};},work);
+const g=r.card==='3 / 3'&&r.hands==='RRR'&&r.live==='3 / 3'; n++; ok+=g;
+console.log(`${g?'ok  ':'MISS'} 20 kg 17:11 set ${S}: card "${r.card}" | snatch hands ${r.hands} | live ${r.live}`);}
 console.log(`${ok}/${n} snatch sets right`+(errs.length?' PAGE ERRORS '+errs:''));await b.close();})();
