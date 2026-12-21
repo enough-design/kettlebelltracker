@@ -105,6 +105,21 @@
   #uv .hud i { display:block; font-style:normal; font-size:9px; letter-spacing:.1em; color:var(--umut); }
   #uv .hud b { font-size:22px; display:block; white-space:nowrap; }
   #uv .bigc { font-size:124px; line-height:.9; font-weight:700; letter-spacing:-.04em; }
+  #uv .mvb.on .lab { color: inherit; opacity: .75; }
+  #uv .uprow { display:flex; align-items:center; gap:8px; margin:6px 0; }
+  #uv .step { display:flex; align-items:center; gap:4px; }
+  #uv .step b { min-width:30px; text-align:center; font-size:18px; }
+  #uv .step button { width:40px; padding:0; min-height:40px; font-size:18px; }
+  #uv .uprow select { flex:1; min-width:0; font:600 14px inherit; padding:9px 10px; min-height:40px; border:2px solid var(--ink); border-radius:8px; background:var(--stage); color:var(--ink2); }
+  #uv .uchips { display:flex; gap:6px; flex-wrap:wrap; }
+  #uv .uchips button { font-size:11px; padding:6px 10px; min-height:32px; text-align:left; }
+  #uv .ubar { height:8px; border-radius:4px; background:var(--stage); border:1px solid var(--ink); overflow:hidden; }
+  #uv .ubar i { display:block; height:100%; width:0; background:var(--or); transition:width .3s; }
+  #uv .ctile { padding:10px 12px; display:flex; flex-direction:column; gap:2px; min-width:0; }
+  #uv .ctile i { font-style:normal; font-size:10px; font-weight:700; letter-spacing:.06em; display:flex; align-items:center; gap:5px; }
+  #uv .ctile i s { display:inline-block; width:9px; height:9px; border-radius:50%; text-decoration:none; }
+  #uv .ctile b { font-size:30px; line-height:1.05; } #uv .ctile b small { font-size:13px; font-weight:400; color:var(--umut); }
+  #uv .strip span.pl { background:transparent; border:1px solid var(--umut); }
   #uv .chip { font-size:11px; font-weight:700; background:var(--stage); border:2px dashed var(--umut); border-radius:6px; padding:2px 6px; }
   #uv .vizc { padding:10px 12px 8px; }
   #uv .vizc .vh { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:11px; font-weight:700; letter-spacing:.1em; }
@@ -173,6 +188,11 @@
         background:radial-gradient(closest-side,#0b0d10 calc(100% - 13px),transparent calc(100% - 12px)), conic-gradient(var(--rc1,#ffb02e), var(--rc2,#ff4b12) var(--pp,0%), #1c2026 0); }
   #uv.fit #uSingle[data-mv="clean"] { --rc1:#7dd3fc; --rc2:#3b82f6; }
   #uv.fit #uSingle[data-mv="press"] { --rc1:#6ee7b7; --rc2:#34d399; }
+  #uv.fit .uprow select { border:1px solid #2c3139; border-radius:14px; background:#1c2026; }
+  #uv.fit .ubar { border:0; background:#1c2026; height:10px; border-radius:999px; }
+  #uv.fit .ubar i { border-radius:999px; background:linear-gradient(90deg,#ffb02e,#ff4b12); }
+  #uv.fit .ctile b { font-weight:300; }
+  #uv.fit .strip span.pl { border:1px solid #2c3139; background:#101317; }
   #uv.fit .chip { background:#1c2026; border:1px dashed #6c7682; border-radius:999px; color:#c9cfd6; padding:3px 10px; }
   #uv.fit .viz .vt, #uv.fit .vizc .vh { font-size:13px; font-weight:600; letter-spacing:0; }
   #uv.fit .viz .vn, #uv.fit .unote { color:#6c7682; font-weight:400; }
@@ -242,6 +262,18 @@
     <button class="mvb" type="button" data-mv="clean"><span class="sq"></span>Cleans</button>
     <button class="mvb" type="button" data-mv="press"><svg width="16" height="15" viewBox="0 0 16 15" aria-hidden="true"><path d="M8 1.5 L14.5 13.5 L1.5 13.5 Z" fill="#2fd08a" stroke="#141414" stroke-width="2" stroke-linejoin="round"/></svg>Press</button>
     <button class="mvb" type="button" data-mv="auto"><svg width="40" height="14" viewBox="0 0 40 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="#ff4b12" stroke="#141414" stroke-width="2"/><rect x="15" y="1.5" width="11" height="11" rx="2.5" fill="#4db6ff" stroke="#141414" stroke-width="2"/><path d="M34 1.5 L39 12.5 L29 12.5 Z" fill="#2fd08a" stroke="#141414" stroke-width="2" stroke-linejoin="round"/></svg><span style="display:flex;flex-direction:column;line-height:1.1">Auto<span style="font-size:8px;font-weight:400">trial</span></span></button>
+    <button class="mvb" type="button" data-mv="complex" style="grid-column:1/-1"><span style="font-weight:800">⟳</span>Plan <span class="lab" style="margin-left:6px;text-transform:none;letter-spacing:0">your own sequence, e.g. clean, 4 presses, 5 squats</span></button>
+  </div>
+  <div class="ucard" id="uPlan" style="display:none;padding:12px;flex-direction:column;gap:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="lab">Your plan</span><button class="lnk" type="button" id="uPlanEdit">Edit</button></div>
+    <div id="uPlanSum" style="font-size:16px;font-weight:700;line-height:1.3"></div>
+    <div class="lab" id="uPlanTot"></div>
+    <div id="uPlanEd" style="display:none;flex-direction:column;gap:8px">
+      <div id="uPlanSteps"></div>
+      <button type="button" id="uPlanAdd">+ Add step</button>
+      <div class="uprow"><span class="lab" style="flex:1">Rounds</span><div class="step"><button type="button" id="uRdM" aria-label="fewer rounds">−</button><b id="uRd">1</b><button type="button" id="uRdP" aria-label="more rounds">+</button></div></div>
+    </div>
+    <div id="uPlanRecent" style="display:none"><div class="lab" style="margin-bottom:6px">Recent plans</div><div class="uchips" id="uPlanChips"></div></div>
   </div>
   <div style="display:flex;justify-content:space-between"><span class="lab">Bell</span><span class="lab">kg · kept for the next set</span></div>
   <div class="g g4" id="uKg"></div>
@@ -267,6 +299,16 @@
       <div><i>■ CLEANS</i><b style="font-size:46px;line-height:1" id="uACl">00</b></div>
       <div><i>▲ PRESSES</i><b style="font-size:46px;line-height:1" id="uAPr">00</b></div>
     </div>
+  </div>
+  <div id="uCx" style="display:none;flex-direction:column;gap:8px">
+    <div class="ucard" style="padding:12px 14px;display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><b id="uCxRound" style="font-size:22px">READY</b><span class="lab" id="uCxPct"></span></div>
+      <span class="lab" id="uCxNext" style="font-size:12px"></span>
+      <div class="ubar"><i id="uCxBar"></i></div>
+    </div>
+    <div class="g g3" id="uCxTiles"></div>
+    <div class="ucard" style="padding:10px 12px"><div class="lab" style="margin-bottom:6px">PLAN · FILLED AS EACH REP IS COUNTED</div><div class="strip" id="uCxStrip" style="flex-wrap:wrap"></div></div>
+    <div class="lab" style="font-size:10px">Counts land a few seconds behind and are exact when you rest. Reps beyond the plan are not counted.</div>
   </div>
   <div id="uVizSlot"></div>
   <div class="ucard vizc" id="uPressCard" style="display:none">
@@ -2426,22 +2468,26 @@ updateButtons();
 // A workout = the sets between Start (Home) and End workout; each set carries hand and workout id (also in the reps CSV).
 // =====================================================================================================
 const UV = (() => {
-  const MVN = { swing: 'Swings', clean: 'Cleans', press: 'Press', auto: 'Auto' };
-  const MCOL = { swing: '#ff4b12', clean: '#4db6ff', press: '#2fd08a' };
+  const MVN = { swing: 'Swings', clean: 'Cleans', press: 'Press', auto: 'Auto', complex: 'Plan', clean2: '2-hand cleans', snatch: 'Snatches', squat: 'Squats', goblet: 'Goblet squats' };
+  const MCOL = { swing: '#ff4b12', clean: '#4db6ff', clean2: '#4db6ff', snatch: '#b58cff', press: '#2fd08a', squat: '#ffb02e', goblet: '#ffd166' };
+  const KINDS = [['swings', 'swing'], ['cleans', 'clean'], ['cleans2', 'clean2'], ['snatches', 'snatch'], ['presses', 'press'], ['squats', 'squat'], ['goblets', 'goblet']];   // autoCounts key, short name
+  const KSHORT = { swing: 'SW', clean: 'CL', clean2: '2H', snatch: 'SN', press: 'PR', squat: 'SQ', goblet: 'GO' };
+  const CXKEY = { W: 'swing', C: 'clean', H: 'clean2', N: 'snatch', P: 'press', S: 'squat', G: 'goblet' };   // plan step letter to short name
   const UNIT = { swing: 'REPS', clean: 'CLEANS', press: 'PRESSES' };
   const KGS = [8, 12, 16, 20, 24, 28, 32];
   const TIPS = {
     swing: 'Swings: start with the bell on the floor in front of you. A rep counts as the bell floats at the top.',
     clean: 'Cleans: each clean counts as the bell lands in the rack, under a second after the pull.',
     press: 'Press: clean the bell to the rack first. Each press appears about a second after you finish it.',
-    auto: 'Auto (trial): swings, cleans and presses in any order. Counts land a few seconds behind and are exact when you rest.'
+    auto: 'Auto (trial): swings, cleans and presses in any order. Counts land a few seconds behind and are exact when you rest.',
+    complex: 'Plan: set up the steps below (a movement and its reps each, repeated for a number of rounds). Start with the first step. Counts follow the plan, land a few seconds behind and are exact when you rest.'
   };
   const pad = n => String(Math.max(0, n | 0)).padStart(2, '0');
   const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); };
   const store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
   const shapeIcon = m => m === 'swing' ? '<span class="dot"></span>' : m === 'clean' ? '<span class="sq"></span>' : m === 'press' ? '<span style="color:#2fd08a;-webkit-text-stroke:1px #141414">▲</span>' : '';
-  const glyph = { swing: '● ', clean: '■ ', press: '▲ ' };
+  const glyph = { swing: '● ', clean: '■ ', press: '▲ ', clean2: '■ ', snatch: '◆ ', squat: '▼ ', goblet: '▽ ' };
   const handTxt = h => h === 'Both' ? 'BOTH' : h === 'A' ? 'AUTO' : (h || 'R');
 
   let view = load('kbu_view') || 'user';
@@ -2450,7 +2496,7 @@ const UV = (() => {
   let next = load('kbu_next') || { mv: $('move').value, kg: kgValue() || 16, hand: 'A' };
   if (!MVN[next.mv]) next.mv = 'swing';
   if (next.hv !== 2) { next.hv = 2; next.hand = 'A'; store('kbu_next', next); }   // 17 Nov: Auto hand is the new default (it reads cleans and presses)
-  let seen = { set: 0, swing: 0, clean: 0, press: 0, seq: [] };   // live counts already announced (tone, flow strip)
+  let seen = { set: 0, swing: 0, clean: 0, press: 0, seq: [], cx: {} };   // live counts already announced (tone, flow strip)
 
   const live = () => connected() || !!simTimer;
 
@@ -2491,15 +2537,15 @@ const UV = (() => {
       else o.final = !(phase === 'work' && s === curSet);
     } else {
       const c = autoCounts(s);
-      if (c) { o.swing = c.swings; o.clean = c.cleans; o.press = c.presses; o.squat = c.squats || 0; o.final = c.final; } else o.final = !(phase === 'work' && s === curSet);
-      if (m.auto) { o.shSw = autoShort(s); [['swing', 'swings'], ['clean', 'cleans'], ['press', 'presses']].forEach(([k, key]) => { o.t[k] = m.auto[key].map(r => r.t); }); }
+      if (c) { o.swing = c.swings; o.clean = c.cleans; o.press = c.presses; o.squat = c.squats || 0; o.clean2 = c.cleans2 || 0; o.snatch = c.snatches || 0; o.goblet = c.goblets || 0; o.final = c.final; } else o.final = !(phase === 'work' && s === curSet);
+      if (m.auto) { o.shSw = autoShort(s); KINDS.forEach(([key, k]) => { o.t[k] = (m.auto[key] || []).map(r => r.t); }); }
     }
     if (mv !== 'swing') {   // clean and press power exist once the set has ended (LIMB-MODEL); Auto gets clean power only
       const lp = limbReps([s]), by = k => { const a = lp.filter(x => x.mv === k).map(x => x.P); return a.length ? a.reduce((p, q) => p + q, 0) / a.length : NaN; };
       o.wk = { clean: by('clean'), press: by('press') }; if (mv === 'clean' || mv === 'press') o.watts = o.wk[mv];
     }
-    o.total = o.swing + o.clean + o.press + (o.squat || 0);
-    if (mv !== 'auto' && m.trueReps != null && o.final) { o.fixed = true; o[mv] = m.trueReps; o.total = m.trueReps; }
+    o.total = o.swing + o.clean + o.press + (o.squat || 0) + (o.clean2 || 0) + (o.snatch || 0) + (o.goblet || 0);
+    if (mv !== 'auto' && mv !== 'complex' && m.trueReps != null && o.final) { o.fixed = true; o[mv] = m.trueReps; o.total = m.trueReps; }
     o.kg = o.total * (kgForSet(s) || 0);
     return o;
   }
@@ -2569,10 +2615,51 @@ const UV = (() => {
     $('uKgOther').classList.toggle('sel', !KGS.includes(next.kg)); $('uKgOther').textContent = KGS.includes(next.kg) ? 'Other' : next.kg;
     document.querySelectorAll('#uHand button').forEach(b => { b.classList.toggle('sel', b.dataset.h === next.hand); b.setAttribute('aria-pressed', b.dataset.h === next.hand); });
     $('uTip').textContent = TIPS[next.mv] + (next.hand === 'A' ? (next.mv === 'swing' ? ' Hand: read from the bell (Auto): left, right or two hands. One-hand swings go into the left / right comparison.' : ' Hand: read from the bell (Auto).') : '');
+    paintPlan();
     $('uSetupTitle').textContent = 'SET ' + pad(setsDone() + 1);
     $('uSetupSum').textContent = nextLabel();
   }
   const nextLabel = () => (MVN[next.mv] + ' · ' + next.kg + ' kg · ' + handTxt(next.hand)).toUpperCase();
+
+  // ---------- plans (21 Dec): the Complex mode of the diagnostic view, in the user view. The plan is the same one (kb_complex), so both views share it. ----------
+  const planOf = s => (setMeta[s] && setMeta[s].plan) || cxPlan;
+  const planKinds = pl => [...new Set(pl.steps.map(([m]) => m))].map(m => { const e = CX_ORDER.find(x => x[0] === m); return { m, key: e[1], k: CXKEY[m], one: e[2], many: e[3] }; });
+  const planTotText = pl => { const t = cxTotals(pl); return CX_ORDER.filter(([m]) => t[m]).map(([m, , one, many]) => t[m] + ' ' + (t[m] > 1 ? many : one)).join(', ') + ' in all'; };
+  let planEdit = false;
+  const clone = o => JSON.parse(JSON.stringify(o));
+  function planCommit() { cxSave(); cxRenderEditor(); render(); paintSetup(); }
+  function rememberPlan() {
+    const key = p => JSON.stringify([p.steps, p.rounds]), L = (load('kbu_plans') || []).filter(p => key(p) !== key(cxPlan));
+    L.unshift(clone(cxPlan)); store('kbu_plans', L.slice(0, 6));
+  }
+  function paintPlan() {
+    const on = next.mv === 'complex'; $('uPlan').style.display = on ? 'flex' : 'none'; if (!on) return;
+    $('uPlanSum').textContent = cxText(cxPlan); $('uPlanTot').textContent = planTotText(cxPlan);
+    $('uPlanEdit').textContent = planEdit ? 'Done' : 'Edit'; $('uPlanEd').style.display = planEdit ? 'flex' : 'none';
+    if (planEdit) {
+      $('uPlanSteps').innerHTML = cxPlan.steps.map(([m, n], i) => `<div class="uprow"><span class="lab" style="width:14px">${i + 1}</span>
+        <div class="step"><button type="button" data-pm="${i}" aria-label="fewer reps">−</button><b>${n}</b><button type="button" data-pp="${i}" aria-label="more reps">+</button></div>
+        <select data-psel="${i}" aria-label="movement">${Object.entries(CX_MOVES).map(([k, v]) => `<option value="${k}"${k === m ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        ${cxPlan.steps.length > 1 ? `<button type="button" data-pdel="${i}" aria-label="remove step" style="width:40px;padding:0">✕</button>` : ''}</div>`).join('');
+      $('uRd').textContent = cxPlan.rounds;
+    }
+    const rec = (load('kbu_plans') || []).filter(p => JSON.stringify([p.steps, p.rounds]) !== JSON.stringify([cxPlan.steps, cxPlan.rounds]));
+    $('uPlanRecent').style.display = rec.length ? '' : 'none';
+    $('uPlanChips').innerHTML = rec.map((p, i) => `<button type="button" data-prec="${i}">${cxText(p)}</button>`).join('');
+  }
+  $('uPlanEdit').onclick = () => { planEdit = !planEdit; paintSetup(); };
+  $('uPlanSteps').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.pm != null) cxPlan.steps[+d.pm][1] = Math.max(1, cxPlan.steps[+d.pm][1] - 1);
+    else if (d.pp != null) cxPlan.steps[+d.pp][1] = Math.min(50, cxPlan.steps[+d.pp][1] + 1);
+    else if (d.pdel != null) cxPlan.steps.splice(+d.pdel, 1); else return;
+    planCommit(); });
+  $('uPlanSteps').addEventListener('change', e => { if (e.target.dataset.psel != null) { cxPlan.steps[+e.target.dataset.psel][0] = e.target.value; planCommit(); } });
+  $('uPlanAdd').onclick = () => { cxPlan.steps.push(['S', 1]); planCommit(); };
+  $('uRdM').onclick = () => { cxPlan.rounds = Math.max(1, cxPlan.rounds - 1); planCommit(); };
+  $('uRdP').onclick = () => { cxPlan.rounds = Math.min(50, cxPlan.rounds + 1); planCommit(); };
+  $('uPlanChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    const rec = (load('kbu_plans') || []).filter(p => JSON.stringify([p.steps, p.rounds]) !== JSON.stringify([cxPlan.steps, cxPlan.rounds])), p = rec[+b.dataset.prec];
+    if (p) { cxPlan = clone(p); planCommit(); } });
   document.querySelectorAll('#uMv button').forEach(b => b.onclick = () => { next.mv = b.dataset.mv; store('kbu_next', next); paintSetup(); });
   document.querySelectorAll('#uKg button[data-kg]').forEach(b => b.onclick = () => { next.kg = +b.dataset.kg; store('kbu_next', next); paintSetup(); });
   $('uKgOther').onclick = () => { const v = parseFloat(window.prompt ? prompt('Bell weight in kg', next.kg) : ''); if (v > 0 && v <= 100) { next.kg = v; store('kbu_next', next); paintSetup(); } };
@@ -2586,21 +2673,37 @@ const UV = (() => {
     TONE.ensure();
     if (!live()) { toast('The tracker is not connected. Connect it on the Home screen first.'); return; }
     if (phase === 'work') return;
+    if (next.mv === 'complex') rememberPlan();
     $('move').value = next.mv; try { localStorage.setItem('kb_move', next.mv); } catch (e) {}
     $('kg').value = next.kg; try { localStorage.setItem('kb_kg', String(next.kg)); } catch (e) {}
     setPhase('work');
     setMeta[curSet].hand = next.hand; setMeta[curSet].workout = W.id; setMeta[curSet].style = style; save();
-    seen = { set: curSet, swing: 0, clean: 0, press: 0, seq: [] };
+    seen = { set: curSet, swing: 0, clean: 0, press: 0, seq: [], cx: {} };
     enableRaw(); go('set');
   }
 
   // ---------- in a set ----------
   function paintSet() {
-    const s = curSet, mv = moveOf(s), c = counts(s), auto = mv === 'auto';
+    const s = curSet, mv = moveOf(s), c = counts(s), auto = mv === 'auto', cx = mv === 'complex';
     $('uSetLabel').innerHTML = shapeIcon(mv) + ('SET ' + pad(setsDone()) + ' · ' + MVN[mv] + ' · ' + (kgForSet(s) || '?') + ' KG · ' + handLabel(s)).toUpperCase();
-    $('uSingle').style.display = auto ? 'none' : 'flex'; $('uAuto').style.display = auto ? 'flex' : 'none';
+    $('uSingle').style.display = auto || cx ? 'none' : 'flex'; $('uAuto').style.display = auto ? 'flex' : 'none'; $('uCx').style.display = cx ? 'flex' : 'none';
     $('uPressCard').style.display = mv === 'press' ? '' : 'none'; $('uFlowCard').style.display = auto ? '' : 'none';
-    if (auto) {
+    if (cx) {
+      const pl = planOf(s), ac = autoCounts(s) || {}, tot = cxTotals(pl), kinds = planKinds(pl);
+      const pr = (setMeta[s] && setMeta[s].progress) || (s === autoLive.set ? autoLive.progress : null);
+      const done = kinds.reduce((a, q) => a + Math.min(ac[q.key] || 0, tot[q.m]), 0), all = kinds.reduce((a, q) => a + tot[q.m], 0);
+      if (!pr) { $('uCxRound').textContent = 'READY'; $('uCxNext').textContent = 'FIRST: ' + (pl.steps[0][1] + ' ' + CX_MOVES[pl.steps[0][0]]).toUpperCase(); }
+      else if (pr.done) { $('uCxRound').textContent = pr.of && pr.rounds < pr.of ? 'STOPPED' : 'PLAN DONE'; $('uCxNext').textContent = (pr.of && pr.rounds < pr.of ? cxProgressText(s) : pr.rounds + (pr.rounds > 1 ? ' rounds' : ' round') + ' complete').toUpperCase(); }
+      else { $('uCxRound').textContent = `ROUND ${pr.round} OF ${pr.rounds}`; $('uCxNext').textContent = `NEXT: ${CX_MOVES[pr.move]} ${pr.inStep + 1} OF ${pr.of}`.toUpperCase(); }
+      $('uCxPct').textContent = all ? Math.round(100 * done / all) + '%' : ''; $('uCxBar').style.width = (all ? 100 * done / all : 0) + '%';
+      $('uCxTiles').style.gridTemplateColumns = `repeat(${Math.min(3, kinds.length)},minmax(0,1fr))`;
+      $('uCxTiles').innerHTML = kinds.map(q => `<div class="ucard ctile"><i><s style="background:${MCOL[q.k]}"></s>${q.many.toUpperCase()}</i><b>${pad(ac[q.key] || 0)}<small>/${tot[q.m]}</small></b></div>`).join('');
+      const idx = {}, cells = []; pl.rounds && Array.from({ length: pl.rounds }).forEach(() => pl.steps.forEach(([m, n]) => { for (let i = 0; i < n; i++) { const q = kinds.find(x => x.m === m), j = idx[m] = (idx[m] || 0) + 1;
+        cells.push(j <= (ac[q.key] || 0) ? `<span style="background:${MCOL[q.k]}"></span>` : '<span class="pl"></span>'); } }));
+      $('uCxStrip').innerHTML = cells.join('');
+      $('uSetHud').style.gridTemplateColumns = `repeat(${hrShown() ? 3 : 2},minmax(0,1fr))`;
+      $('uSetHud').innerHTML = `<div><i>REPS</i><b>${pad(c.total)}</b></div><div><i>KG MOVED</i><b>${c.kg}</b></div>` + hrCell();
+    } else if (auto) {
       $('uASw').textContent = pad(c.swing); $('uACl').textContent = pad(c.clean); $('uAPr').textContent = pad(c.press);
       $('uSetHud').style.gridTemplateColumns = `repeat(${hrShown() ? 3 : 2},minmax(0,1fr))`;
       $('uSetHud').innerHTML = `<div><i>REPS</i><b>${pad(c.total)}</b></div><div><i>KG MOVED</i><b>${c.kg}</b></div>` + hrCell();
@@ -2661,7 +2764,14 @@ const UV = (() => {
     const c = counts(s), mv = c.mv, m = setMeta[s];
     $('uDoneTitle').textContent = 'SET ' + pad(ws.indexOf(s) + 1) + ' DONE';
     $('uDoneSub').textContent = (MVN[mv] + ' · ' + (kgForSet(s) || '?') + ' kg · ' + handLabel(s)).toUpperCase();
-    if (mv === 'auto') {
+    if (mv === 'complex') {
+      const pl = planOf(s), tot = cxTotals(pl), kinds = planKinds(pl), ac = autoCounts(s) || {};
+      $('uDoneHud').style.gridTemplateColumns = `repeat(${Math.min(4, kinds.length + 1)},minmax(0,1fr))`;
+      $('uDoneHud').innerHTML = kinds.map(q => `<div><i>${q.many.toUpperCase()}</i><b>${ac[q.key] || 0}<span style="font-size:11px;font-weight:400"> / ${tot[q.m]}</span></b></div>`).join('') + `<div><i>KG</i><b>${c.kg}</b></div>`;
+      const ev = []; KINDS.forEach(([, k]) => (c.t[k] || []).forEach(t => ev.push({ t, k }))); ev.sort((a, b) => a.t - b.t);
+      $('uDoneStrip').innerHTML = ev.map(e => `<span style="background:${MCOL[e.k]}"></span>`).join('');
+    } else if (mv === 'auto') {
+      $('uDoneHud').style.gridTemplateColumns = '';
       $('uDoneHud').innerHTML = `<div><i>SWINGS</i><b>${c.swing}</b></div><div><i>CLEANS</i><b>${c.clean}</b></div><div><i>PRESSES</i><b>${c.press}</b></div><div><i>KG</i><b>${c.kg}</b></div>`;
       const ev = []; ['swing', 'clean', 'press'].forEach(k => c.t[k].forEach(t => ev.push({ t, k })));
       ev.sort((a, b) => a.t - b.t);
@@ -2674,13 +2784,13 @@ const UV = (() => {
       $('uDoneStrip').innerHTML = tiles.join('');
     }
     const sh = c.shSw + c.shPr;
-    $('uDoneShort').textContent = (sh ? sh + ' short (dashed)' : '') + (c.fixed ? (sh ? ' · ' : '') + '* your count' : '') + (!c.final ? 'Checking the count…' : '');
-    $('uFixOpen').style.display = mv === 'auto' ? 'none' : '';
+    $('uDoneShort').textContent = mv === 'complex' ? cxProgressText(s) + (c.final ? '' : ' · checking the count…') : (sh ? sh + ' short (dashed)' : '') + (c.fixed ? (sh ? ' · ' : '') + '* your count' : '') + (!c.final ? 'Checking the count…' : '');
+    $('uFixOpen').style.display = mv === 'auto' || mv === 'complex' ? 'none' : '';
     $('uFixVal').textContent = c[mv] || 0;
   }
   $('uFixOpen').onclick = () => $('uFixRow').classList.toggle('on');
   function fix(d) {
-    const ws = wSets(), s = fixSet || ws[ws.length - 1]; if (!s || moveOf(s) === 'auto') return;
+    const ws = wSets(), s = fixSet || ws[ws.length - 1]; if (!s || moveOf(s) === 'auto' || moveOf(s) === 'complex') return;
     const c = counts(s), n = Math.max(0, (c[c.mv] || 0) + d);
     setMeta[s].trueReps = n; save(); render(); $('uFixRow').classList.add('on');
   }
@@ -2701,24 +2811,24 @@ const UV = (() => {
     if (!W) return;
     const ws = wSets(), by = {}, rows = []; let kg = 0, n = 0;
     ws.forEach((s, i) => {
-      const c = counts(s), mvs = c.mv === 'auto' ? ['swing', 'clean', 'press'] : [c.mv];
+      const c = counts(s), mvs = c.mv === 'auto' ? ['swing', 'clean', 'press'] : c.mv === 'complex' ? planKinds(planOf(s)).map(q => q.k) : [c.mv], multi = c.mv === 'auto' || c.mv === 'complex';
       mvs.forEach(k => {
-        const cnt = c[k]; if (c.mv === 'auto' && !cnt) return;
+        const cnt = c[k]; if (multi && !cnt) return;
         const b = by[k] = by[k] || { n: 0, kg: 0, rpmW: 0, rpmN: 0, wW: 0, wN: 0 };
         const rpm = rpmOf(c.t[k]), kgk = cnt * (kgForSet(s) || 0);
         b.n += cnt; b.kg += kgk; if (isFinite(rpm)) { b.rpmW += rpm * cnt; b.rpmN += cnt; }
-        const wv = c.mv === 'auto' ? (c.wk ? c.wk[k] : NaN) : c.watts;
+        const wv = multi ? (c.wk ? c.wk[k] : NaN) : c.watts;
         if (isFinite(wv)) { b.wW += wv * cnt; b.wN += cnt; }
         kg += kgk; n += cnt;
-        rows.push({ set: i + 1, k, auto: c.mv === 'auto', hand: handLabel(s), kg: kgForSet(s) || '?', n: cnt, sh: k === 'swing' ? c.shSw : k === 'press' ? c.shPr : 0,
+        rows.push({ set: i + 1, k, auto: c.mv === 'auto', cx: c.mv === 'complex', hand: handLabel(s), kg: kgForSet(s) || '?', n: cnt, sh: k === 'swing' ? c.shSw : k === 'press' ? c.shPr : 0,
                     fixed: c.fixed, rpm, w: wv, hr: hrSet(s) });
       });
     });
     const end = W.end || Date.now(), d = new Date(W.start), when = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
     $('uSumWhen').textContent = when + ' · ' + clock(end - W.start) + ' · ' + ws.length + ' SET' + (ws.length === 1 ? '' : 'S');
     $('uSumKg').textContent = Math.round(kg);
-    const ks = ['swing', 'clean', 'press'].filter(k => by[k]);
-    $('uSumCards').style.gridTemplateColumns = `repeat(${Math.max(1, ks.length)},minmax(0,1fr))`;
+    const ks = ['swing', 'clean', 'clean2', 'snatch', 'press', 'squat', 'goblet'].filter(k => by[k]);
+    $('uSumCards').style.gridTemplateColumns = `repeat(${Math.min(3, Math.max(1, ks.length))},minmax(0,1fr))`;
     $('uSumCards').innerHTML = ks.length ? ks.map(k => { const b = by[k]; return `<div class="ucard" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px">
       <span style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.06em">${shapeIcon(k)}${MVN[k].toUpperCase()}</span>
       <b style="font-size:34px;line-height:1.05">${b.n}</b><span class="lab">${b.rpmN ? Math.round(b.rpmW / b.rpmN) : '--'} RPM</span>
@@ -2726,10 +2836,10 @@ const UV = (() => {
       : '<div class="lab">No reps recorded.</div>';
     const anyHr = rows.some(r => r.hr);
     $('uSumTable').innerHTML = '<thead><tr><th>SET</th><th>MOVE</th><th>KG</th><th>REPS</th><th>RPM</th><th>W</th>' + (anyHr ? '<th>♥ AVG/PK</th>' : '') + '</tr></thead><tbody>' + rows.map(r =>
-      `<tr><td>${pad(r.set)}</td><td>${glyph[r.k]}${r.k.slice(0, 2).toUpperCase()}${r.auto ? '·A' : ''} ${r.hand === 'Both' ? 'B' : (r.hand || '?')}</td><td>${r.kg}</td><td>${r.n}${r.sh || r.fixed ? '<span style="color:#6b6860">*</span>' : ''}</td><td>${r0(r.rpm)}</td><td style="color:${isFinite(r.w) ? 'var(--ink2)' : 'var(--umut)'}">${r0(r.w)}</td>` +
+      `<tr><td>${pad(r.set)}</td><td>${glyph[r.k]}${KSHORT[r.k]}${r.auto ? '·A' : r.cx ? '·P' : ''} ${r.hand === 'Both' ? 'B' : (r.hand || '?')}</td><td>${r.kg}</td><td>${r.n}${r.sh || r.fixed ? '<span style="color:#6b6860">*</span>' : ''}</td><td>${r0(r.rpm)}</td><td style="color:${isFinite(r.w) ? 'var(--ink2)' : 'var(--umut)'}">${r0(r.w)}</td>` +
       (anyHr ? `<td>${r.hr ? r.hr.avg + '/' + r.hr.peak : '--'}</td>` : '') + '</tr>').join('') + '</tbody>';
     const nsh = rows.reduce((a, r) => a + r.sh, 0);
-    $('uSumFoot').textContent = [nsh ? '* includes ' + nsh + ' short rep' + (nsh > 1 ? 's' : '') : '', rows.some(r => r.fixed) ? '* count corrected by you' : '', rows.some(r => r.auto) ? '·A = counted in Auto (trial)' : ''].filter(Boolean).join(' · ');
+    $('uSumFoot').textContent = [nsh ? '* includes ' + nsh + ' short rep' + (nsh > 1 ? 's' : '') : '', rows.some(r => r.fixed) ? '* count corrected by you' : '', rows.some(r => r.auto) ? '·A = counted in Auto (trial)' : '', rows.some(r => r.cx) ? '·P = counted against your plan' : ''].filter(Boolean).join(' · ');
     const bal = balance(limbReps(ws)), bx = $('uSumBal');
     bx.style.display = bal.length ? 'flex' : 'none';
     bx.innerHTML = bal.length ? '<div class="lab">LEFT / RIGHT · MEAN POWER PER REP</div>' + bal.map(b => `<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:11px;font-weight:700;letter-spacing:.06em">${shapeIcon(b.mv)}${MVN[b.mv].toUpperCase()} · ${b.kg} KG</span>
@@ -2769,7 +2879,13 @@ const UV = (() => {
   function afterTick() {
     if (phase !== 'work') return;
     const s = curSet, mv = moveOf(s);
-    if (seen.set !== s) seen = { set: s, swing: 0, clean: 0, press: 0, seq: [] };
+    if (seen.set !== s) seen = { set: s, swing: 0, clean: 0, press: 0, seq: [], cx: {} };
+    if (mv === 'complex') {   // plan sets: a tone for every rep the plan match has counted, whichever movement
+      const ac = autoCounts(s) || {};
+      KINDS.forEach(([key, k]) => { while ((seen.cx[key] || 0) < (ac[key] || 0)) { const n = seen.cx[key] = (seen.cx[key] || 0) + 1;
+        if (k === 'press') TONE.press(n); else if (k.startsWith('clean') || k === 'snatch') TONE.clean(n); else TONE.rep(n, false); vizLast = { t: Date.now(), col: MCOL[k] }; } });
+      return;
+    }
     if (mv !== 'press' && mv !== 'auto') return;
     const c = counts(s);
     ['clean', 'press', 'swing'].forEach(k => {
