@@ -520,13 +520,13 @@ if (!['swing', 'press', 'clean', 'squat', 'auto', 'complex'].includes($('move').
 const slug = t => t.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
 // ---- Complex mode (18 Dec): the user plans the set as steps (movement and reps), repeated for a number of rounds,
 // e.g. clean 1, press 4, squat 5, x 3 rounds. The page knows what comes next, so it only looks for squats where squats are planned.
-const CX_MOVES = { C: 'Clean', H: '2-hand clean', W: 'Swing', P: 'Press', S: 'Squat', G: 'Goblet squat' };   // H (19 Dec): two-hand clean, a movement of its own; W, G (21 Dec): swings and goblet squats
+const CX_MOVES = { C: 'Clean', H: '2-hand clean', W: 'Swing', N: 'Snatch', P: 'Press', S: 'Squat', G: 'Goblet squat' };   // H (19 Dec): two-hand clean, a movement of its own; W, G (21 Dec): swings and goblet squats
 let cxPlan = { steps: [['C', 1], ['P', 1], ['S', 1]], rounds: 5 };
 try { const v = JSON.parse(localStorage.getItem('kb_complex') || 'null'); if (v && Array.isArray(v.steps) && v.steps.length) cxPlan = v; } catch (e) {}
-const cxText = pl => pl.steps.map(([m, n]) => `${n} ${CX_MOVES[m].toLowerCase()}${n > 1 ? (m === 'P' ? 'es' : 's') : ''}`).join(', ') + (pl.rounds > 1 ? ` x ${pl.rounds} rounds` : '');
+const cxText = pl => pl.steps.map(([m, n]) => `${n} ${CX_MOVES[m].toLowerCase()}${n > 1 ? (m === 'P' || m === 'N' ? 'es' : 's') : ''}`).join(', ') + (pl.rounds > 1 ? ` x ${pl.rounds} rounds` : '');
 // plan step, count key, one, many (21 Dec: in the order the card shows them)
-const CX_ORDER = [['C', 'cleans', 'clean', 'cleans'], ['H', 'cleans2', '2-hand clean', '2-hand cleans'], ['W', 'swings', 'swing', 'swings'], ['P', 'presses', 'press', 'presses'], ['S', 'squats', 'squat', 'squats'], ['G', 'goblets', 'goblet squat', 'goblet squats']];
-const cxTotals = pl => { const o = { C: 0, H: 0, W: 0, P: 0, S: 0, G: 0 }; pl.steps.forEach(([m, n]) => { o[m] += n * pl.rounds; }); return o; };
+const CX_ORDER = [['C', 'cleans', 'clean', 'cleans'], ['H', 'cleans2', '2-hand clean', '2-hand cleans'], ['W', 'swings', 'swing', 'swings'], ['N', 'snatches', 'snatch', 'snatches'], ['P', 'presses', 'press', 'presses'], ['S', 'squats', 'squat', 'squats'], ['G', 'goblets', 'goblet squat', 'goblet squats']];
+const cxTotals = pl => { const o = { C: 0, H: 0, W: 0, N: 0, P: 0, S: 0, G: 0 }; pl.steps.forEach(([m, n]) => { o[m] += n * pl.rounds; }); return o; };
 function cxSave() { try { localStorage.setItem('kb_complex', JSON.stringify(cxPlan)); } catch (e) {} }
 function cxRenderEditor() {
   $('cxSteps').innerHTML = cxPlan.steps.map(([m, n], i) => `<div class="cxrow">
@@ -1134,7 +1134,7 @@ const OHP = (() => {
   // left swings 82-99 deg were read as cleans at the old 80). SWING_NX: see the one-hand swing note in labelSet.
   const BOUNCE_AFTER = 2.5, CLEAN_SEP = 1.0, CLEAN_QUIET = 0.9, FLOAT_MIN = 0.2, AUTO_CLEAN = 350, CLEAN_ROT = 210, NX_CLEAN = 80, CLEAN_NX = 115, SWING_NX = 115, UP_WIN = 15, SWING_PEAK = 2.1, SWING_DEPTH = 0.28;
   function labelSet(s, tmax = Infinity) {
-    const n = s.ax.length; if (n < 4 * FS) return { swings: [], cleans: [], cleans2: [], presses: [], squats: [] };
+    const n = s.ax.length; if (n < 4 * FS) return { swings: [], cleans: [], cleans2: [], snatches: [], presses: [], squats: [] };
     const z = heightTrace(s), g = s.gm, gx = s.gx, t = s.t, a = new Float64Array(n);
     for (let i = 0; i < n; i++) a[i] = Math.hypot(s.ax[i], s.ay[i], s.az[i]);
     const sum = (arr, lo, hi) => { let v = 0; for (let j = Math.max(0, lo); j < Math.min(n, hi); j++) v += arr[j]; return v; };
@@ -1146,7 +1146,18 @@ const OHP = (() => {
       const rot = sum(g, k - 38, k + 13) / FS, nx = Math.abs(sum(gx, k - 38, k + 13)) / FS, fl = best / FS;
       return { k, t: t[k], fl, amin, apk, rot, nx, pre: maxBefore(g, k), mv, swingLike: fl >= FLOAT_MIN && rot >= 100 && nx < NX_CLEAN, looseSwing: fl >= FLOAT_MIN && rot >= 100 && nx < SWING_NX };
     });
-    // clean: a hard twist about the x axis while the bell is rising
+    // Snatch candidates (21 Dec): one hand, from the backswing straight to overhead in one pull. The same flip burst as a clean (over 300
+    // deg/s), but the bell rises further (2.0-3.9 m from the backswing; cleans mostly 1.0-2.3, swings 1.0-1.7) and is upright at the top on
+    // the straight arm (|ax| / |a| 0.68-0.90 over 0.4 s; a clean's rack mostly leans). 21 Dec 15:43 (12 kg, R and L): all 30 snatches, but
+    // also 19 false ones in 350 older sets (cleans and presses with a big rise, swing tops), so Auto does not count snatches. They are used
+    // only when a complex plan has a snatch step (complexMatch).
+    H.forEach(h => { let lo = Infinity, up = 0, gb = 0, kb = h.k;
+      for (let j = Math.max(0, h.k - 2 * FS); j < h.k; j++) lo = Math.min(lo, z[j]);
+      for (let j = Math.max(0, h.k - 10); j < Math.min(n, h.k + 11); j++) up += Math.abs(s.ax[j]) / (a[j] || 1);
+      for (let j = Math.max(0, h.k - 1.5 * FS); j < h.k; j++) if (g[j] > gb) { gb = g[j]; kb = j; }   // within 1.5 s before the top (left-hand snatches reached 3.9 m, 1.0-1.5 s after the flip)
+      h.snatch = z[h.k] - lo > SNATCH.RISE && up / 21 > SNATCH.UP && gb > SNATCH.BURST; h.kb = kb; });
+    const SN = H.filter(h => h.snatch);
+    // clean: a hard twist about the x axis while the bell is rising (not a snatch's flip)
     const cl = cleanIdx(z, g, gx, t, s);
     const ct = cl.map(k => t[k]);
     // walk through the set in time order: a press needs the bell racked, i.e. the last clean is more recent than the last swing
@@ -1189,6 +1200,7 @@ const OHP = (() => {
       squats: squatReps(s, Number.isFinite(tmax) ? tmax - SQUAT_AUTO_WAIT : tmax, P.map(h => h.k)).map(q => ({ k: q.k, t: q.t, depth: q.depth, cnx: lastCleanBefore(cl, gx, t, q.t) })),
       cleans: cl.filter(k => t[k] <= tmax).map(k => ({ k, t: t[k], nx: cleanNx(gx, k), tflip: flipWidth(g, k) })),
       cleans2: twoHandCleans(s, z, tmax),   // two-hand cleans (19 Dec), counted on their own
+      snatches: SN.filter(h => h.t <= tmax).map(h => ({ k: h.k, t: h.t, nx: cleanNx(gx, h.kb) })),
       // short presses not flagged in Auto: in mixed sets the measured press height climbs through the set (15 Nov 12:13: 55 -> 112 cm
       // on full presses), so the relative-height rule flagged full presses. Overhead press mode still flags them.
       presses: P.map((h, i) => ({ k: h.k, t: h.t, rise: r[i], short: null, cnx: lastCleanBefore(cl, gx, t, h.t), h90: tm[i].h90, tUp: tm[i].tUp, twist: pressTwist(s, z, h.k).twist })).filter(q => q.t <= tmax)
@@ -1205,6 +1217,7 @@ const OHP = (() => {
   //   almost weightless at 12 kg: no drive behind it, |a| < 1.3 g within 1 s before, and the height trace falls 0.2 m in the 0.5 s after).
   // 19 Dec 21:46 (20 kg) and 22:40 (12 kg): all 33 two-hand cleans (hang, dead, into goblet squats); none in the 325 earlier sets nor in
   // the two-hand swings into goblet squats.
+  const SNATCH = { RISE: 1.8, UP: 0.65, BURST: 300 };
   const HC2 = { DRIVE: 1.4, FLOAT: 0.3, NEAR_FLOAT: 0.45, GYRO: 300, RISE: 0.5, UP: 0.88, UP_BEFORE: 0.85, DROP_DRIVE: 1.3, DROP_FALL: 0.2 };
   function twoHandCleans(s, z, tmax = Infinity) {
     const n = s.ax.length, t = s.t, out = []; if (n < 3 * FS) return out;
@@ -1322,9 +1335,16 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
     // counted reliably, so rounds started = cleans seen / cleans per round. Live (tmax set) the end is already left open.
     const cpr = plan.steps.reduce((a, [mv, k]) => a + (mv === 'C' || mv === 'H' ? k : 0), 0);   // one- and two-hand cleans
     const rounds = Number.isFinite(tmax) || !cpr ? plan.rounds : Math.max(1, Math.min(plan.rounds, Math.ceil((L.cleans.length + c2.length) / cpr)));
+    const sn = L.snatches || [];
     // goblet squats (G) are matched to the same dips as squats (mt 'S'); swings (W) to Auto's swings
     const exp = []; for (let r = 0; r < rounds; r++) plan.steps.forEach(([m, n], si) => { for (let i = 0; i < n; i++) exp.push({ m, mt: m === 'G' ? 'S' : m, r, si, i }); });
-    const ev = L.cleans.map(c => ({ m: 'C', t: c.t, c: 1, x: c })).concat(c2.map(c => ({ m: 'H', t: c.t, c: 1, x: c })))
+    // snatches (21 Dec): with a snatch step, every flip is a snatch when the plan has no one-hand clean; with both, the snatch candidates
+    // (big rise, upright at the top) are snatches and the other flips cleans
+    const hasN = plan.steps.some(([x]) => x === 'N'), hasC = plan.steps.some(([x]) => x === 'C');
+    const isSn = c => hasN && (!hasC || sn.some(x => x.t - c.t >= -0.3 && x.t - c.t < 1.6));
+    const snOnly = hasN ? sn.filter(x => !L.cleans.some(c => x.t - c.t >= -0.3 && x.t - c.t < 1.6)) : [];   // snatches the clean finder missed
+    const ev = L.cleans.map(c => isSn(c) ? { m: 'N', t: c.t, c: 1, x: { k: c.k, t: c.t, nx: c.nx } } : { m: 'C', t: c.t, c: 1, x: c })
+      .concat(snOnly.map(x => ({ m: 'N', t: x.t, k: x.k, c: 1, x }))).concat(c2.map(c => ({ m: 'H', t: c.t, c: 1, x: c })))
       .concat(plan.steps.some(([x]) => x === 'W') ? (L.swings || []).map(w => ({ m: 'W', t: w.t, k: w.k, c: 0.95, x: w })) : [])
       .concat((L.humps || []).map(h => ({ m: 'P', t: h.t, k: h.k, c: pressProb(s, z, h.k) * (h.gate ? 1 : 0.6) })))
       .concat(squatReps(s, Number.isFinite(tmax) ? tmax - SQUAT_AUTO_WAIT : tmax, L.presses.map(p => p.k), true).map(q => {
@@ -1342,7 +1362,7 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
     }
     // live: planned reps after the last thing seen are not missed yet: end at the best i for the full event list
     let iEnd = m; if (Number.isFinite(tmax)) { let best = 1e9; for (let i = 0; i <= m; i++) { const v = D[i * W + n] + (m - i) * 0; if (v < best - 1e-9) { best = v; iEnd = i; } } }
-    const got = { C: [], H: [], W: [], P: [], S: [], G: [] }; let i = iEnd, j = n, lastMatched = -1;
+    const got = { C: [], H: [], W: [], N: [], P: [], S: [], G: [] }; let i = iEnd, j = n, lastMatched = -1;
     while (i > 0 || j > 0) { const b = B[i * W + j];
       if (b === 3) { const e = ev[j - 1]; got[exp[i - 1].m].push({ e, x: exp[i - 1] }); lastMatched = Math.max(lastMatched, i - 1); i--; j--; }
       else if (b === 2) i--; else if (b === 1) j--; else break; }
@@ -1357,6 +1377,7 @@ const SQUAT_PROM = 0.2, SQUAT_TWIST = 300, SQUAT_LIFT = 100, SQUAT_BEFORE = 1.2,
       squats: got.S.map(g => ({ k: g.e.k, t: g.e.t, depth: g.e.depth, cnx: lcb(g.e.t), step: g.x.si + 1, round: g.x.r + 1 })).sort((a, b) => a.t - b.t),
       goblets: got.G.map(g => ({ k: g.e.k, t: g.e.t, depth: g.e.depth, step: g.x.si + 1, round: g.x.r + 1 })).sort((a, b) => a.t - b.t),
       swings: got.W.map(g => g.e.x).sort((a, b) => a.t - b.t),
+      snatches: got.N.map(g => g.e.x).sort((a, b) => a.t - b.t),
       progress
     };
   }
@@ -1412,15 +1433,15 @@ function finalizePress(set) {
   setMeta[set].press = { reps };
 }
 // ---- Auto mode: the page labels swings, cleans and presses itself ----
-const AUTO_KEYS = ['swings', 'cleans', 'cleans2', 'presses', 'squats', 'goblets'];   // goblets: complex mode only (21 Dec)
+const AUTO_KEYS = ['swings', 'cleans', 'cleans2', 'snatches', 'presses', 'squats', 'goblets'];   // goblets: complex mode only (21 Dec)
 //   // squats since 15 Dec, two-hand cleans (cleans2) since 19 Dec
-let autoLive = { set: 0, hist: [], n: { swings: 0, cleans: 0, cleans2: 0, presses: 0, squats: 0, goblets: 0 } };
+let autoLive = { set: 0, hist: [], n: { swings: 0, cleans: 0, cleans2: 0, snatches: 0, presses: 0, squats: 0, goblets: 0 } };
 function updateAutoLive() {
   if (phase !== 'work' || !autoLike(moveOf(curSet))) return;
-  if (autoLive.set !== curSet) autoLive = { set: curSet, hist: [], n: { swings: 0, cleans: 0, cleans2: 0, presses: 0, squats: 0, goblets: 0 } };
+  if (autoLive.set !== curSet) autoLive = { set: curSet, hist: [], n: { swings: 0, cleans: 0, cleans2: 0, snatches: 0, presses: 0, squats: 0, goblets: 0 } };
   const s = pressSamples(curSet), tmax = s.t.length ? s.t[s.t.length - 1] - OHP.LIVE_LAG : 0, L = OHP.labelSet(s, tmax);
-  if (moveOf(curSet) === 'complex' && setMeta[curSet].plan) { const M = OHP.complexMatch(s, L, setMeta[curSet].plan, tmax); L.cleans = M.cleans; L.cleans2 = M.cleans2; L.presses = M.presses; L.squats = M.squats; L.goblets = M.goblets; L.swings = M.swings; autoLive.progress = M.progress; }
-  autoLive.hist.push({ swings: L.swings.length, cleans: L.cleans.length, cleans2: L.cleans2.length, presses: L.presses.length, squats: L.squats.length, goblets: (L.goblets || []).length }); autoLive.cnxs = L.cleans.map(c => c.nx);
+  if (moveOf(curSet) === 'complex' && setMeta[curSet].plan) { const M = OHP.complexMatch(s, L, setMeta[curSet].plan, tmax); L.cleans = M.cleans; L.cleans2 = M.cleans2; L.presses = M.presses; L.squats = M.squats; L.goblets = M.goblets; L.swings = M.swings; L.snatches = M.snatches; autoLive.progress = M.progress; } else L.snatches = [];
+  autoLive.hist.push({ swings: L.swings.length, cleans: L.cleans.length, cleans2: L.cleans2.length, snatches: (L.snatches || []).length, presses: L.presses.length, squats: L.squats.length, goblets: (L.goblets || []).length }); autoLive.cnxs = L.cleans.map(c => c.nx);
   if (autoLive.hist.length > LIVE_HOLD) autoLive.hist.shift();
   if (autoLive.hist.length === LIVE_HOLD) AUTO_KEYS.forEach(k => { autoLive.n[k] = Math.max(autoLive.n[k], Math.min(...autoLive.hist.map(h => h[k]))); });
 }
@@ -1428,7 +1449,7 @@ function finalizeAuto(set) {
   if (!set || !autoLike(moveOf(set))) return;
   const s = pressSamples(set); if (!s.t.length) return;
   const L = OHP.labelSet(s), ep = r => s.epoch[r.k];
-  if (moveOf(set) === 'complex' && setMeta[set].plan) { const M = OHP.complexMatch(s, L, setMeta[set].plan); L.cleans = M.cleans; L.cleans2 = M.cleans2; L.presses = M.presses; L.squats = M.squats; L.goblets = M.goblets; L.swings = M.swings; setMeta[set].progress = M.progress; }
+  if (moveOf(set) === 'complex' && setMeta[set].plan) { const M = OHP.complexMatch(s, L, setMeta[set].plan); L.cleans = M.cleans; L.cleans2 = M.cleans2; L.presses = M.presses; L.squats = M.squats; L.goblets = M.goblets; L.swings = M.swings; L.snatches = M.snatches; setMeta[set].progress = M.progress; } else L.snatches = [];
   const am = i => Math.hypot(s.ax[i], s.ay[i], s.az[i]);
   const sf = L.swings.map(r => {   // the swing's float: the longest stretch under 0.55 g around the top (a heavy bell also goes light for
     let f = -1, best = 0;            // about 0.13 s behind the legs and on the way up; the float itself lasts 0.3-0.4 s)
@@ -1442,7 +1463,7 @@ function finalizeAuto(set) {
   setMeta[set].auto = { swings: L.swings.map((r, i) => ({ t: ep(r), depth: r.depth, short: r.short, hand: swingHand(sf[i], face) })), cleans: L.cleans.map(r => ({ t: ep(r), hand: handOf(r.nx), tflip: r.tflip })),
                         cleans2: L.cleans2.map(r => ({ t: ep(r) })),
                         presses: L.presses.map(r => ({ t: ep(r), rise: r.rise, short: r.short, hand: handOf(r.cnx), twist: r.twist })),
-                        squats: L.squats.map(r => ({ t: ep(r), depth: r.depth, hand: handOf(r.cnx) })), goblets: (L.goblets || []).map(r => ({ t: ep(r), depth: r.depth })) };   // Auto presses: hand only (no power, see LIMB-MODEL)
+                        squats: L.squats.map(r => ({ t: ep(r), depth: r.depth, hand: handOf(r.cnx) })), goblets: (L.goblets || []).map(r => ({ t: ep(r), depth: r.depth })), snatches: (L.snatches || []).map(r => ({ t: ep(r), hand: handOf(r.nx) })) };   // Auto presses: hand only (no power, see LIMB-MODEL)
 }
 // ---- Cleans mode: real-time clean count (15 Nov) ----
 // A clean is counted 0.6 s after its gyro burst, as the bell lands in the rack, without the height trace:
@@ -1479,14 +1500,14 @@ function updateCleanFast() {
   return cleanFast.n !== n0;
 }
 // counts for an auto set: final if the set has ended, live while it runs
-const autoCounts = s => { const m = setMeta[s]; if (m && m.auto) return { swings: m.auto.swings.length, cleans: m.auto.cleans.length, cleans2: (m.auto.cleans2 || []).length, presses: m.auto.presses.length, squats: (m.auto.squats || []).length, goblets: (m.auto.goblets || []).length, final: true };
+const autoCounts = s => { const m = setMeta[s]; if (m && m.auto) return { swings: m.auto.swings.length, cleans: m.auto.cleans.length, cleans2: (m.auto.cleans2 || []).length, snatches: (m.auto.snatches || []).length, presses: m.auto.presses.length, squats: (m.auto.squats || []).length, goblets: (m.auto.goblets || []).length, final: true };
   if (s === cleanFast.set && moveOf(s) === 'clean') return { ...autoLive.n, cleans: cleanFast.n, final: false };
   return s === autoLive.set ? { ...autoLive.n, final: false } : null; };
 // the complex card's columns (19 Dec): cleans / presses / squats as before; 2-hand cleans added when the plan has them, cleans dropped
 // when it has only 2-hand cleans
 const cxCols = set => { const pl = (setMeta[set] && setMeta[set].plan) || cxPlan, has = m => pl.steps.some(([x]) => x === m);
   // plans of cleans, presses and squats only keep the three columns as before; other plans (21 Dec) show the movements they have
-  if (!['H', 'W', 'G'].some(has)) return [['cleans', 'cleans'], ['presses', 'presses'], ['squats', 'squats']];
+  if (!['H', 'W', 'N', 'G'].some(has)) return [['cleans', 'cleans'], ['presses', 'presses'], ['squats', 'squats']];
   return CX_ORDER.filter(([k]) => has(k)).map(([, key, , many]) => [key, many]); };
 function cxProgressText(set) {
   const m = setMeta[set], pr = (m && m.progress) || (set === autoLive.set ? autoLive.progress : null); if (!pr || !m || !m.plan) return '';
@@ -2142,7 +2163,7 @@ $('btnCsv').onclick = () => {
     const m = setMeta[s];
     const ar = [];
     if (m.auto) AUTO_KEYS.filter(key => moveOf(s) !== 'clean' || key === 'cleans').forEach(key => (m.auto[key] || []).forEach((r, i) => ar.push({ time: new Date(r.t).toISOString(), phase: 'work', set: s, rep_in_set: i + 1, counted: 1, bell_kg: kgForSet(s) || '',
-      movement: key === 'cleans2' ? 'clean2' : key.slice(0, -1).replace('presse', 'press'), set_mode: moveOf(s), press_height_cm: r.rise != null ? (r.rise * 100).toFixed(0) : '', press_twist_deg: r.twist != null ? r.twist.toFixed(0) : '', squat_depth_cm: key === 'squats' ? (r.depth * 100).toFixed(0) : '', float_depth_g: key === 'swings' && r.depth != null ? r.depth.toFixed(2) : '', short_rep: r.short == null ? '' : (r.short ? 1 : 0),
+      movement: key === 'cleans2' ? 'clean2' : key === 'snatches' ? 'snatch' : key.slice(0, -1).replace('presse', 'press'), set_mode: moveOf(s), press_height_cm: r.rise != null ? (r.rise * 100).toFixed(0) : '', press_twist_deg: r.twist != null ? r.twist.toFixed(0) : '', squat_depth_cm: key === 'squats' ? (r.depth * 100).toFixed(0) : '', float_depth_g: key === 'swings' && r.depth != null ? r.depth.toFixed(2) : '', short_rep: r.short == null ? '' : (r.short ? 1 : 0),
       ...limbCols(key === 'cleans' ? 'clean' : '', r, kgForSet(s), used), hand_detected: r.hand || '',
       your_count: m.trueReps != null ? m.trueReps : '', set_description: setDesc(s), ...capCols() })));
     ar.sort((x, y) => x.time < y.time ? -1 : 1).forEach(r => rows.push(r));   // in the order they happened
@@ -2222,7 +2243,7 @@ function render() {
   const nShort = cur.filter(isShort).length;
   const pc = press ? pressCount(curSet) : null, ps = press ? pressShort(curSet) : 0;
   const pressFinal = press && setMeta[curSet] && setMeta[curSet].press;
-  $('repsInSet').textContent = squatM ? (squatCount(curSet) == null ? '–' : squatCount(curSet)) : cleanM ? (ac ? ac.cleans : '–') : cx ? (cxCols(curSet).map(([k]) => ac ? ac[k] || 0 : '–').join(' / ')) : auto ? (ac ? `${ac.swings} / ${ac.cleans} / ${ac.presses} / ${ac.squats || 0}` + (ac.cleans2 ? ` / ${ac.cleans2}` : '') : '– / – / – / –') : press ? (pc == null ? '–' : pc) : cur.length;
+  $('repsInSet').textContent = squatM ? (squatCount(curSet) == null ? '–' : squatCount(curSet)) : cleanM ? (ac ? ac.cleans : '–') : cx ? (cxCols(curSet).map(([k]) => ac ? ac[k] || 0 : '–').join(' / ')) : auto ? (ac ? `${ac.swings} / ${ac.cleans} / ${ac.presses} / ${ac.squats || 0}` + (ac.cleans2 ? ` / ${ac.cleans2}` : '') + (ac.snatches ? ` / ${ac.snatches}` : '') : '– / – / – / –') : press ? (pc == null ? '–' : pc) : cur.length;
   $('repsInSet').style.fontSize = auto ? '44px' : '';
   $('move').disabled = phase === 'work';
   $('moveHint').textContent = squatM
@@ -2243,7 +2264,7 @@ function render() {
     : cx
     ? cxCols(curSet).map(([, l]) => l).join(' / ') + (ac ? ' · ' + cxProgressText(curSet) + (ac.final ? ' · final' : ' · live') : '') + ' · plan: ' + cxText(setMeta[curSet] && setMeta[curSet].plan || cxPlan)
     : auto
-    ? 'swings / cleans / presses / squats' + (ac && ac.cleans2 ? ' / 2-hand cleans' : '') + (ac ? (ac.final ? ' · final' + (autoShort(curSet) ? ' · ' + autoShort(curSet) + ' short' : '') + ' · Nano counted ' + nanoSwings(curSet) + ' swings' : ' · live' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, counts may be off' : '')) : '')
+    ? 'swings / cleans / presses / squats' + (ac && ac.cleans2 ? ' / 2-hand cleans' : '') + (ac && ac.snatches ? ' / snatches' : '') + (ac ? (ac.final ? ' · final' + (autoShort(curSet) ? ' · ' + autoShort(curSet) + ' short' : '') + ' · Nano counted ' + nanoSwings(curSet) + ' swings' : ' · live' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, counts may be off' : '')) : '')
     : press
     ? (phase === 'work' && moveOf(curSet) === 'press' ? 'live count' + (rawRate() && rawRate() < 40 ? ' - raw stream below 40 Hz, count may be off' : '') : (pressFinal ? (ps ? ps + ' short (not full presses)' : 'final count') : ''))
     : (nShort ? nShort + ' short (not full swings)' : '');
