@@ -13,11 +13,15 @@ const TRUTH={20:{1:[0,1,5],2:[0,1,5],3:[0,5,0],4:[0,1,5],5:[10,0,5],6:[10,0,5]},
   s12:{1:[10,0,8],2:[10,0,8],3:[10,0,5],4:[10,0,5],5:[10,0,5]}, s20:{1:[10,0,5],2:[10,0,5],3:[10,0,5],4:[10,0,5],5:[10,0,5]}}; let ok=0,n=0;
 const jobs=[[20,1,'auto'],[20,2,'auto'],[20,3,'auto'],[20,4,'auto'],[20,5,'auto'],[20,6,'auto'],[20,1,'complex',[['H',1],['S',5]],1],[20,2,'complex',[['H',1],['S',5]],1],[20,4,'complex',[['H',1],['S',5]],1],[20,3,'complex',[['H',1]],5],
   [12,1,'auto'],[12,2,'auto'],[12,3,'auto'],[12,4,'auto'],[12,5,'auto'],[12,7,'auto'],[12,9,'auto'],[12,1,'complex',[['H',1],['S',5]],1],
-  ...[1,2,3,4,5].map(S=>['s12',S,'auto']), ...[1,2,3,4,5].map(S=>['s20',S,'auto']),[12,2,'complex',[['H',1],['S',5]],1],[12,4,'complex',[['H',1]],10],[12,5,'complex',[['H',1]],5]];
+  ...[1,2,3,4,5].map(S=>['s12',S,'auto']), ...[1,2,3,4,5].map(S=>['s20',S,'auto']),
+  // complex mode with swing (W) and goblet squat (G) steps (21 Dec)
+  [12,1,'complex',[['H',1],['G',5]],1],[20,1,'complex',[['H',1],['G',5]],1],
+  [20,5,'complex',[['W',10],['G',5]],1],[20,6,'complex',[['W',10],['G',5]],1],[12,7,'complex',[['W',10],['G',5]],1],[12,9,'complex',[['W',10],['G',5]],1],
+  ['s12',1,'complex',[['W',10],['G',8]],1],['s12',2,'complex',[['W',10],['G',8]],1],...[3,4,5].map(S=>['s12',S,'complex',[['W',10],['G',5]],1]),...[1,2,3,4,5].map(S=>['s20',S,'complex',[['W',10],['G',5]],1]),[12,2,'complex',[['H',1],['S',5]],1],[12,4,'complex',[['H',1]],10],[12,5,'complex',[['H',1]],5]];
 for(const [kg,S,mode,steps,rounds] of jobs){const R=RR[kg];const work=R.filter(r=>r.set===S&&r.phase==='work');
-const r=await page.evaluate(({work,mode,steps,rounds})=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,presses:0,squats:0}};
+const r=await page.evaluate(({work,mode,steps,rounds})=>{reps=[];raw=[];phases=[];setMeta={};curSet=0;phase='idle';autoLive={set:0,hist:[],n:{swings:0,cleans:0,cleans2:0,presses:0,squats:0,goblets:0}};
 if(steps) cxPlan={steps,rounds}; $('move').value=mode;setPhase('work');for(let i=0;i<work.length;i+=25){work.slice(i,i+25).forEach(r=>raw.push({...r,phase:'work',set:curSet}));updateAutoLive();}
 const live={...autoLive.n};setPhase('rest');render();return {live,final:autoCounts(curSet),card:$('repsInSet').textContent,note:$('repsShort').textContent};},{work,mode,steps,rounds});
-const tr=TRUTH[kg][S], c=r.final, want=mode==='auto'?[tr[0],tr[1],tr[2]]:[0,tr[1],tr[2]], got=[mode==='auto'?c.swings:0,c.cleans2,c.squats], g=got.join()===want.join()&&c.cleans===0&&c.presses===0; n++; ok+=g;
+const tr=TRUTH[kg][S], c=r.final, hasW=steps&&steps.some(x=>x[0]==='W'), hasG=steps&&steps.some(x=>x[0]==='G'), want=mode==='auto'||hasW?[tr[0],tr[1],tr[2]]:[0,tr[1],tr[2]], got=[mode==='auto'||hasW?c.swings:0,c.cleans2,hasG?c.goblets:c.squats], g=got.join()===want.join()&&c.cleans===0&&c.presses===0&&(!hasG||!c.squats); n++; ok+=g;
 console.log(`${g?'ok  ':'MISS'} ${kg} kg set ${S} ${mode}${steps?' '+JSON.stringify(steps)+'x'+rounds:''}: card "${r.card}" | ${r.note.slice(0,110)} | live ${JSON.stringify(r.live)}`);}
 console.log(`${ok}/${n} sets right (swings / 2-hand cleans / squats; no one-hand cleans or presses)`+(errs.length?' PAGE ERRORS '+errs:''));await b.close();})();
